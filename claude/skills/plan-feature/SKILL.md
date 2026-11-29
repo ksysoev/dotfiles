@@ -111,7 +111,9 @@ questions at all. Say so and move on.
 **Ask** for confirmation of the shared understanding. First print a short summary
 of the goal, the decisions and what is out of scope as text. Then ask through the
 dialog whether it is right, with options such as "Correct, move on (Recommended)"
-and "Something is wrong or missing". Don't move to Phase 3 until the user agrees.
+and "Something is wrong or missing". If something is wrong, take the correction,
+grill again where it opens new decisions, and confirm again. Don't move to Phase 3
+until the user agrees.
 
 ## Phase 3: Decide the shape: one issue or several
 
@@ -171,8 +173,11 @@ parent issue or sub-issues.
 
 Use the milestone description template in
 [issue-templates.md](issue-templates.md). Reuse a matching milestone that already
-exists (`gh api repos/{owner}/{repo}/milestones --jq '.[].title'`) instead of
-making a duplicate. Set due dates only if the user gives them.
+exists instead of making a duplicate. Look in open and closed ones:
+`gh api --paginate 'repos/{owner}/{repo}/milestones?state=all' --jq '.[] | [.number, .state, .title] | @tsv'`.
+If the match is closed, or its description differs from what you'd write, **Ask**
+whether to reopen it or update its description. Set due dates only if the user
+gives them.
 
 If the work is far too large to plan in one session, with major decisions that
 need research or prototypes first, say so, and propose planning only the first,
@@ -181,7 +186,8 @@ clear part now.
 ## Phase 4: Draft and review with the user
 
 Draft every issue into `$NOTES/issues/`, numbered in dependency order (blockers
-first). Use the repo's issue template if there is one. Otherwise use the templates
+first), and every milestone description into `$NOTES/milestones/<slug>.md`.
+Use the repo's issue template if there is one. Otherwise use the templates
 in [issue-templates.md](issue-templates.md) (in `${CLAUDE_SKILL_DIR}`).
 
 Before showing the drafts, check them yourself:
@@ -200,22 +206,27 @@ Before showing the drafts, check them yourself:
 there are any, then the milestone descriptions and the full issue bodies:
 
 ```
-Milestone "Export: 1 - CSV core": export one table to CSV from the CLI
+Milestone "Export: 1 - CSV core" (new): export one table to CSV from the CLI
   1. <title>  (blocked by: none)       <one line on what it delivers>
   2. <title>  (blocked by: 1)          ...
-Milestone "Export: 2 - Formats": ...
+Milestone "Export: 2 - Formats" (existing #4): ...
   3. <title>  (blocked by: 2)          ...
 
 Can start now: 1
 ```
 
-Then ask through the dialog. Ask whether to publish as drafted (recommended when
-you see no problem), or what to change: the granularity (merge, split or drop
-issues), the blocking edges, the milestones or phases, or the wording. Pick the
-options that fit this plan. Also ask which labels to use, with the fitting
-existing labels (`gh label list`) as options; create a new label only if the user
-wants it. Apply the changes, print what changed, and ask again until the user
-approves.
+Then ask through the dialog, in one dialog with two questions:
+
+- **The plan:** "Publish as drafted" (recommended when you see no problem) and up
+  to three kinds of change that fit this plan, for example the granularity (merge,
+  split or drop issues), the blocking edges, the milestones or phases, or the
+  wording. Leave out the ones that don't apply, such as phases when there is one
+  milestone, so there are never more than 4 options.
+- **The labels:** a multi-select question with up to 4 fitting existing labels
+  (`gh label list`) as options; the user can type others or "none" through
+  *Other*. Create a new label only if the user wants it.
+
+Apply the changes, print what changed, and ask again until the user approves.
 
 ## Phase 5: Publish
 
@@ -224,7 +235,8 @@ the issues it blocks:
 
 1. With two or more issues, create the missing milestones first, each with the
    description you drafted:
-   `gh api repos/{owner}/{repo}/milestones -f title="<title>" -F description=@<draft>`.
+   `gh api repos/{owner}/{repo}/milestones -f title="<title>" -F description=@$NOTES/milestones/<slug>.md --jq .html_url`.
+   Keep the URL it prints for the report.
 2. Create each issue: `gh issue create --title ... --body-file <draft>
    --blocked-by <n,n> --milestone "<title>"` plus `--label` / `--type` as agreed.
    Leave out `--milestone` for a single issue. Use the real numbers returned by
