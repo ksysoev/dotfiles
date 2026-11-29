@@ -251,7 +251,7 @@ To add a skill, add its folder here and a matching line under `[dotfiles]` in
 
 | Skill | Use |
 |---|---|
-| `/plan-feature <requirements \| file \| issue>` | Requirements → codebase research → grilling rounds → one issue, or a parent with sub-issues, GitHub dependencies and milestones per phase |
+| `/plan-feature <requirements \| file \| issue>` | Requirements → codebase research → grilling rounds → one issue, or several grouped under a milestone (one per phase for large features) with GitHub dependencies |
 | `/implement-issue <issue> [rounds]` | GitHub issue → plan → branch → review/fix rounds → manual check → PR → green CI |
 | `/work-backlog [repo] [--milestone <m>] [--parallel <n>]` | Loops over the open backlog (or a milestone) in dependency order: one `/implement-issue` per issue in its own background session and worktree, waiting for merges to unblock the next wave |
 
