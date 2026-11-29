@@ -166,7 +166,9 @@ Keep `~/.gitconfig` absent. If it exists, git reads it after this config and
 
 The key sync and the `~/.ssh/config` block below are home-only: they live in
 `config.home.toml`, and a work machine gets neither. The `ssh-load-keychain` LaunchAgent is
-shared. The private keys aren't in this repo. They're backed up to **iCloud Drive → `Backups/ssh`**,
+shared, and so is the git config, which signs commits with the github key and uses SSH for
+GitHub: on a work machine, set up a key and its `~/.ssh/config` entry by hand. The private
+keys aren't in this repo. They're backed up to **iCloud Drive → `Backups/ssh`**,
 and every `mise bootstrap` syncs them with
 [`bootstrap/ssh-keys.sh`](bootstrap/ssh-keys.sh), run as a `post-dotfiles` hook:
 
