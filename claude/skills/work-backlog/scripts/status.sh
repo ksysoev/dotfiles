@@ -86,16 +86,35 @@ title() {
 # log_phase <log.md>: the phase of the last heading or bullet that names one.
 log_phase() {
   awk '
+    # Only the label an entry starts with counts, not words later in the line.
     /^#+ / || /^- / {
-      l = tolower($0); p = ""
-      if (l ~ /(^|[^a-z0-9])ci([^a-z0-9]|$)/) p = "waiting for CI"
-      else if (l ~ /pull request|phase 7|(^|[^a-z0-9])pr([^a-z0-9]|$)/) p = "PR open"
-      else if (l ~ /manual|e2e|verif|phase 6/) p = "verifying"
-      else if (match(l, /round [0-9]+/)) p = "reviewing (round " substr(l, RSTART + 6, RLENGTH - 6) ")"
-      else if (l ~ /review|phase 5/) p = "reviewing"
-      else if (l ~ /implement|phase 4/) p = "implementing"
-      else if (l ~ /plan|phase 3/) p = "planning"
-      else if (l ~ /phase 2|explor|requirement/) p = "exploring"
+      l = tolower($0)
+      sub(/^(#+|-) +/, "", l)
+      sub(/^\*+/, "", l)
+      p = ""
+      if (l ~ /^phase [2-8]/) {
+        n = substr(l, 7, 1)
+        if (n == 2) p = "exploring"
+        else if (n == 3) p = "planning"
+        else if (n == 4) p = "implementing"
+        else if (n == 5) p = "reviewing"
+        else if (n == 6) p = "verifying"
+        else if (n == 7) p = "PR open"
+        else p = "waiting for CI"
+      }
+      if (match(l, /^(review |code review )?round [0-9]+/)) {
+        r = substr(l, RSTART, RLENGTH)
+        sub(/^[^0-9]*/, "", r)
+        p = "reviewing (round " r ")"
+      }
+      else if (l ~ /^ci([^a-z0-9]|$)/) p = "waiting for CI"
+      else if (l ~ /^(pr|pull request)([^a-z0-9]|$)/) p = "PR open"
+      else if (l ~ /^(manual|e2e)/) p = "verifying"
+      else if (p == "" && l ~ /^review/) p = "reviewing"
+      else if (p == "" && l ~ /^implement/) p = "implementing"
+      else if (p == "" && l ~ /^plan/) p = "planning"
+      else if (p == "" && l ~ /^(explor|requirement)/) p = "exploring"
+      if (p == "reviewing" && match(l, /round [0-9]+/)) p = "reviewing (round " substr(l, RSTART + 6, RLENGTH - 6) ")"
       if (p != "") last = p
     }
     END { print last }' "$1"
@@ -141,8 +160,8 @@ while IFS=$'\t' read -r issue id reported _; do
     result="$(head -n1 "$notes/result.md")"
     case "$result" in
       "status: pr-open"*) phase="PR open" ;;
-      "status: stopped"*) phase="stopped: ${result#status: stopped }" ;;
-      "status: failed"*) phase="failed: ${result#status: failed }" ;;
+      "status: stopped"*) phase="stopped:${result#status: stopped}" ;;
+      "status: failed"*) phase="failed:${result#status: failed}" ;;
       *) phase="$result" ;;
     esac
   fi
@@ -169,6 +188,7 @@ while IFS=$'\t' read -r issue id reported _; do
     for f in "$notes"/*; do
       [ -f "$f" ] || continue
       m="$(mtime "$f")"
+      [ -n "$m" ] || continue
       [ -z "$t" ] || [ "$m" -gt "$t" ] && t="$m"
     done
   fi
@@ -187,7 +207,7 @@ while IFS=$'\t' read -r issue id reported _; do
   cells="$(cell "$(title "$issue")") | $id | $(cell "$phase" 50)"
   pr="$(pr_ci "$issue")"
   echo "| $issue | $cells | $activity | $pr | $blocked |" >>"$out"
-  sig="$sig$issue|$cells|$pr|$blocked|$cur"$'\n'
+  sig="$sig$issue|$cells|$pr|$blocked"$'\n'
 done < <(cat "$sessions" 2>/dev/null)
 
 [ "$rows" -eq 0 ] && echo "(no workers yet)" >>"$out"
