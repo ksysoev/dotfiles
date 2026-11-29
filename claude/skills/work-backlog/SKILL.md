@@ -1,7 +1,7 @@
 ---
 name: work-backlog
 description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. Blocked issues wait until their blockers are merged. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
-argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>]"
+argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>]"
 disable-model-invocation: true
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh repo view *) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *)
 ---
@@ -20,6 +20,9 @@ Parse them:
   `/implement-issue` run with its own subagents, and they share your rate limits.
 - **`--rounds <n>`**: passed through to `/implement-issue` as its review rounds.
   Default: none, so each run picks its own.
+- **`--update-every <min>`**: how often to post the status table when nothing else
+  happens. Default `10`. Whole minutes from `5` to `30`. Outside that range, stop and
+  tell the user the valid range. Don't clamp it.
 
 You are the **orchestrator**. You never implement anything yourself. Each issue is
 done by `/implement-issue` in its own background session (`claude --bg --worktree`):
@@ -34,7 +37,8 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 |---|---|
 | `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent) or `skipped` (a label like `question` or `wontfix`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
 | `launch.sh <state> <repo> <issue> [rounds]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, and records it in `sessions.tsv`. Prints the session id. |
-| `watch.sh <state> <repo> <milestone> <parallel>` | Waits silently, then prints events and exits: `finished`, `needs-input`, `ended`, `stalled`, `ready`. See the header of the script. |
+| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input`, `ended`, `stalled`, `ready`, or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
+| `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI, blocked on), then a `queue:` line (ready, blocked, waiting for merge). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
 
 ## Phase 1: Set up
 
@@ -53,10 +57,13 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    - `sessions.tsv`: one row per started issue (written by the scripts, read it but don't edit it).
    - `handled.txt`: issues never to start again in this run, one number per line.
    - `log.md`: one line per event and decision, written by you.
+   - `status.md`: the last status table. Tell the user its path once at the start, so
+     they can open it from another terminal.
+   - `status.sig`, `titles.tsv`: written by `status.sh`. Don't touch them.
    If `STATE` already exists, this is a **resume**: compare `sessions.tsv` with
    `claude agents --json --all` and with what's on GitHub. Keep sessions that are
    still running. Treat issues that now have a PR as done. Tell the user what you
-   picked up.
+   picked up, then run `status.sh` and post its table.
 4. **Preflight.** `claude agents --json` works, `gh auth status` is fine, and the
    `implement-issue` skill exists (`~/.claude/skills/implement-issue` or the
    project's `.claude/skills/`). If it is missing, stop.
@@ -90,8 +97,8 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
      at it. Check `git -C .claude/worktrees/issue-<n> status` and whether its branch
      was pushed. If it holds work, don't touch it: add the issue to `handled.txt` and
      report it. If it is clean and pushed, `git worktree remove` it and launch again.
-4. Start the watcher in the background:
-   `${CLAUDE_SKILL_DIR}/scripts/watch.sh "$STATE" <repo> "<milestone or empty>" <parallel>`
+4. Post the `status.sh` output once. Then start the watcher in the background:
+   `${CLAUDE_SKILL_DIR}/scripts/watch.sh "$STATE" <repo> "<milestone or empty>" <parallel> <update-every>`
    (Bash with `run_in_background`). It exits on the first event, so you get exactly
    one notification per batch of events. Don't poll it and don't sleep.
 
@@ -108,6 +115,11 @@ Run exactly one watcher at a time.
 | `ended <n> <id> <state>` | It crashed or was stopped with no result. Log it, add `<n>` to `handled.txt`, keep the worktree, and report it. |
 | `stalled <n> <id>` | Idle for a long time with no result. Look at the tail of `claude logs <id>` (`| tail -40`) and at `<git-common-dir>/implement-issue/<n>/log.md`. If it is waiting for CI, leave it alone. Otherwise tell the user to attach. |
 | `ready <n> ...` | A slot is free and these issues can start: `launch.sh` each one, in the order given. |
+| `tick` | Nothing happened for `<update-every>` minutes. Run `status.sh --if-changed`. If it prints nothing, say nothing (or one short line like `no change`). Otherwise post the table. |
+
+After a batch with any event other than `tick`, post the one-line message for each
+event, then the `status.sh` output (the table, with the queue line under it). Build the
+status from `status.sh` only, never from logs.
 
 After handling the events, decide whether to keep going:
 - **Keep looping** while any session is active, or any issue is `ready`, or any
@@ -130,9 +142,9 @@ Rules:
   when `parallel` allows more, and say why.
 - If the user tells you something mid-run ("skip #12", "stop after this wave",
   "parallel 3"), apply it: `handled.txt` for skips, the watcher's `parallel` argument
-  for the slot count (restart the watcher).
-- Keep messages to the user to one line per event. The full story is in `log.md`
-  and in each issue's `result.md`.
+  for the slot count (restart the watcher, with the same `<update-every>`).
+- Keep messages to the user to one line per event, followed by the status table. The
+  full story is in `log.md` and in each issue's `result.md`.
 
 ## Finish
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# watch.sh <state-dir> <owner/repo> <milestone-or-""> <parallel>
+# watch.sh <state-dir> <owner/repo> <milestone-or-""> <parallel> [update-every-min]
 #
 # Waits until something needs the orchestrator, prints one line per event and
 # exits. Run it in the background; it is silent while nothing changes.
@@ -9,6 +9,7 @@
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
+#   tick                               update-every minutes (default 10) passed with no other event
 #
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
 # which implement-issue writes as its very last step. A session can look idle
@@ -17,14 +18,25 @@
 # Reported states are written back to sessions.tsv so an event is printed once.
 set -uo pipefail
 
-state="${1:?usage: watch.sh <state-dir> <owner/repo> <milestone> <parallel>}"
+state="${1:?usage: watch.sh <state-dir> <owner/repo> <milestone> <parallel> [update-every-min]}"
 repo="${2:?missing repo}"
 milestone="${3:-}"
 parallel="${4:-1}"
+update_every="${5:-10}"
+
+case "$update_every" in
+  '' | *[!0-9]*) ok=0 ;;
+  *) [ "$update_every" -ge 5 ] && [ "$update_every" -le 30 ] && ok=1 || ok=0 ;;
+esac
+if [ "$ok" -ne 1 ]; then
+  echo "update-every must be a whole number of minutes from 5 to 30 (got: $update_every)" >&2
+  exit 2
+fi
 
 POLL_SEC="${POLL_SEC:-30}"
 READY_EVERY_SEC="${READY_EVERY_SEC:-300}"
 STALL_MIN="${STALL_MIN:-20}"
+TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -33,6 +45,7 @@ handled="$state/handled.txt"
 touch "$sessions" "$handled"
 
 last_ready_check=0
+started="$(date +%s)"
 
 while true; do
   agents="$(claude agents --json --all 2>/dev/null || echo '[]')"
@@ -89,6 +102,10 @@ while true; do
 
   if [ "${#events[@]}" -gt 0 ]; then
     printf '%s\n' "${events[@]}"
+    exit 0
+  fi
+  if [ $((now - started)) -ge "$TICK_SEC" ]; then
+    echo "tick"
     exit 0
   fi
   sleep "$POLL_SEC"
