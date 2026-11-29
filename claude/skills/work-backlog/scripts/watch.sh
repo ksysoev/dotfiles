@@ -19,6 +19,10 @@
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
+#   gate <issue> <session> <pr> <verdict>
+#                                      a PR that merge.sh left waiting or held
+#                                      (prs.tsv) has a new gate.sh verdict;
+#                                      checked every GATE_EVERY_SEC (default 60)
 #   tick                               update-every minutes (default 10) passed with no other event
 #
 # A new block prints needs-input again: when the kind changes, or when the
@@ -31,6 +35,14 @@
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
 # which implement-issue writes as its very last step. A session can look idle
 # while it waits on a background job (CI), so idle alone is not "finished".
+#
+# The gate verdict counts as new when its first word changes (its first two
+# for pending: pending ci, review or mergeable); a recorded merge-failed
+# counts as pass, so a failed merge is retried only after the verdict changes.
+# unknown verdicts are ignored.
+#
+# A finished worker whose result.md is gone was sent back by merge.sh to fix
+# its PR: it counts as working again and prints finished for its new result.
 #
 # Reported states are written back to sessions.tsv so an event is printed once.
 # A reported block keeps its kind (needs-input:<kind>, still-blocked:<kind>).
@@ -57,6 +69,7 @@ fi
 
 POLL_SEC="${POLL_SEC:-30}"
 READY_EVERY_SEC="${READY_EVERY_SEC:-300}"
+GATE_EVERY_SEC="${GATE_EVERY_SEC:-60}"
 STALL_MIN="${STALL_MIN:-20}"
 ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
 TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
@@ -66,6 +79,7 @@ common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 answers="$state/answers.tsv"
+prs="$state/prs.tsv"
 projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 touch "$sessions" "$handled"
 
@@ -86,7 +100,19 @@ last_assistant() {
   done
 }
 
+# gate_class <verdict>: the part of a verdict that makes it a change.
+gate_class() {
+  local first second
+  read -r first second _ <<<"$1"
+  case "$first" in
+    merge-failed) echo "pass" ;;
+    pending) echo "pending $second" ;;
+    *) echo "$first" ;;
+  esac
+}
+
 last_ready_check=0
+last_gate_check=0
 started="$(date +%s)"
 
 while true; do
@@ -106,6 +132,11 @@ while true; do
     waiting="${waiting%$'\t'*}"
     result="$common/implement-issue/$issue/result.md"
     new="$reported"
+
+    # Sent back to fix its PR: result.md was renamed, it is working again.
+    if [ "$reported" = "finished" ] && [ ! -s "$result" ]; then
+      reported="working" since="-" new="working"
+    fi
 
     if [ -s "$result" ]; then
       if [ "$reported" != "finished" ]; then
@@ -203,6 +234,18 @@ while true; do
       grep -vxF -f <(printf '%s\n' "$taken" | grep . || echo __none__) |
       head -n "$free" | tr '\n' ' ')"
     [ -n "${ready// /}" ] && events+=("ready ${ready% }")
+  fi
+
+  if [ -s "$prs" ] && [ $((now - last_gate_check)) -ge "$GATE_EVERY_SEC" ]; then
+    last_gate_check="$now"
+    while IFS=$'\t' read -r issue id pr pstate _ recorded _; do
+      case "${pstate:-}" in waiting | held) ;; *) continue ;; esac
+      verdict="$("$here/gate.sh" "$repo" "$pr" 2>/dev/null)"
+      case "$verdict" in '' | unknown*) continue ;; esac
+      if [ "$(gate_class "$verdict")" != "$(gate_class "$recorded")" ]; then
+        events+=("gate $issue $id $pr $verdict")
+      fi
+    done <"$prs"
   fi
 
   if [ "${#events[@]}" -gt 0 ]; then
