@@ -5,17 +5,36 @@
 # exits. Run it in the background; it is silent while nothing changes.
 #
 #   finished <issue> <session> <first line of result.md>
-#   needs-input <issue> <session>      the session is waiting for the user
+#   needs-input <issue> <session> <kind>
+#                                      the session is waiting for input; kind is
+#                                      permission (a permission prompt, sandbox or
+#                                      worker request, goal proposal), question (it
+#                                      asked in plain text and ended its turn: its
+#                                      last message has a line starting with
+#                                      QUESTION:, blocked with no waitingFor or
+#                                      done) or dialog (it used the question dialog)
+#   still-blocked <issue> <session>    still blocked ANSWER_WAIT_MIN minutes
+#                                      (default 10) after an answer was recorded
+#                                      in answers.tsv for this block
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
 #   tick                               update-every minutes (default 10) passed with no other event
+#
+# A new block prints needs-input again: when the kind changes, or when the
+# transcript has an assistant entry from after the answer (the worker took
+# the answer and stopped again) or, with no answer, from after the block
+# started (a prompt approved in `claude attach`, then another one).
+# Blocked with no waitingFor and no QUESTION: line is a turn that ended
+# normally: it counts as idle, like done.
 #
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
 # which implement-issue writes as its very last step. A session can look idle
 # while it waits on a background job (CI), so idle alone is not "finished".
 #
 # Reported states are written back to sessions.tsv so an event is printed once.
+# A reported block keeps its kind (needs-input:<kind>, still-blocked:<kind>).
+# Its last column is when the session went idle (done) or blocked, else "-".
 set -uo pipefail
 
 state="${1:?usage: watch.sh <state-dir> <owner/repo> <milestone> <parallel> [update-every-min]}"
@@ -28,7 +47,8 @@ case "$update_every" in
   '' | *[!0-9]* | ????*) ok=0 ;;
   *)
     update_every=$((10#$update_every))
-    [ "$update_every" -ge 5 ] && [ "$update_every" -le 30 ] && ok=1 || ok=0 ;;
+    [ "$update_every" -ge 5 ] && [ "$update_every" -le 30 ] && ok=1 || ok=0
+    ;;
 esac
 if [ "$ok" -ne 1 ]; then
   echo "update-every must be a whole number of minutes from 5 to 30 (got: $update_every)" >&2
@@ -38,13 +58,33 @@ fi
 POLL_SEC="${POLL_SEC:-30}"
 READY_EVERY_SEC="${READY_EVERY_SEC:-300}"
 STALL_MIN="${STALL_MIN:-20}"
+ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
 TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
+answers="$state/answers.tsv"
+projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 touch "$sessions" "$handled"
+
+# last_assistant <sessionId>: "<epoch>\t<q>" for the transcript's last
+# assistant entry, where q is 1 when a line of its text starts with QUESTION:
+# (after spaces, #, * or _).
+last_assistant() {
+  local f
+  for f in "$projects"/*/"$1".jsonl; do
+    [ -f "$f" ] || continue
+    # The last entries are enough; a transcript can be large.
+    tail -n 200 "$f" | jq -c 'select(.type == "assistant" and .isSidechain != true)
+      | [(try (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) catch ""),
+        ([.message.content[]? | select(.type == "text") | .text] | join("\n")
+          | if test("(^|\\n)[ \\t#*_]*QUESTION:") then 1 else 0 end)]' 2>/dev/null |
+      tail -n 1 | jq -r '"\(.[0])\t\(.[1])"' 2>/dev/null
+    return
+  done
+}
 
 last_ready_check=0
 started="$(date +%s)"
@@ -58,7 +98,12 @@ while true; do
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
-    cur="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0].state // "gone"' <<<"$agents")"
+    row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
+      | "\(.state // "gone")\t\(.waitingFor // "")\t\(.sessionId // "")"' <<<"$agents")"
+    cur="${row%%$'\t'*}"
+    sid="${row##*$'\t'}"
+    waiting="${row#*$'\t'}"
+    waiting="${waiting%$'\t'*}"
     result="$common/implement-issue/$issue/result.md"
     new="$reported"
 
@@ -68,21 +113,76 @@ while true; do
         new="finished"
       fi
     else
+      last=""
+      [ -n "$sid" ] && last="$(last_assistant "$sid")"
+      kind=""
       case "$cur" in
         blocked)
-          [ "$reported" != "needs-input" ] && events+=("needs-input $issue $id")
-          new="needs-input" since="-" ;;
+          case "$waiting" in
+            "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
+            "") cur="done" ;;
+            *) kind="dialog" ;;
+          esac
+          ;;
+      esac
+      [ "$cur" = "done" ] && [ "${last#*$'\t'}" = "1" ] && kind="question"
+      [ -n "$kind" ] && cur="blocked"
+      case "$cur" in
+        blocked)
+          case "$reported" in
+            needs-input* | still-blocked*)
+              [ "$since" = "-" ] && since="$now"
+              old="${reported#*:}"
+              [ "$old" = "$reported" ] && old="$kind"
+              answered="$(awk -F'\t' -v id="$id" -v s="$since" \
+                '$2 == id && $3 >= s && $3 > m {m = $3} END {print m}' "$answers" 2>/dev/null)"
+              at="${last%%$'\t'*}"
+              fresh=0
+              [ "$kind" != "$old" ] && fresh=1
+              # Stamps are whole seconds, and the answer is recorded before it is sent.
+              if [ -n "$at" ]; then
+                if [ -n "$answered" ]; then
+                  [ "$at" -ge "$answered" ] && fresh=1
+                else
+                  [ "$at" -gt "$since" ] && fresh=1
+                fi
+              fi
+              if [ "$fresh" -eq 1 ]; then
+                events+=("needs-input $issue $id $kind")
+                new="needs-input:$kind" since="$now"
+              elif [ "${reported%%:*}" = "still-blocked" ]; then
+                new="still-blocked:$kind"
+              elif [ -n "$answered" ] && [ $((now - answered)) -ge $((ANSWER_WAIT_MIN * 60)) ]; then
+                events+=("still-blocked $issue $id")
+                new="still-blocked:$kind"
+              else
+                new="needs-input:$kind"
+              fi
+              ;;
+            *)
+              events+=("needs-input $issue $id $kind")
+              new="needs-input:$kind" since="$now"
+              ;;
+          esac
+          ;;
         failed | stopped | gone)
           [ "$reported" != "ended" ] && events+=("ended $issue $id $cur")
-          new="ended" ;;
+          new="ended"
+          ;;
         done)
+          # Leaving a block for idle starts the idle clock.
+          case "$reported" in
+            needs-input* | still-blocked*) new="working" since="$now" ;;
+          esac
           [ "$since" = "-" ] && since="$now"
           if [ $((now - since)) -ge $((STALL_MIN * 60)) ] && [ "$reported" != "stalled" ]; then
             events+=("stalled $issue $id")
             new="stalled"
-          fi ;;
+          fi
+          ;;
         *)
-          new="working" since="-" ;;
+          new="working" since="-"
+          ;;
       esac
     fi
 
@@ -94,7 +194,10 @@ while true; do
   free=$((parallel - active))
   if [ "$free" -gt 0 ] && [ $((now - last_ready_check)) -ge "$READY_EVERY_SEC" ]; then
     last_ready_check="$now"
-    taken="$(cut -f1 "$sessions"; cat "$handled")"
+    taken="$(
+      cut -f1 "$sessions"
+      cat "$handled"
+    )"
     ready="$("$here/backlog.sh" "$repo" "$milestone" 2>/dev/null |
       awk -F'\t' '$2 == "ready" {print $1}' |
       grep -vxF -f <(printf '%s\n' "$taken" | grep . || echo __none__) |
