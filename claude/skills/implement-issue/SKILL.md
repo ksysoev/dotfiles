@@ -64,7 +64,10 @@ Rules for delegating:
     the repo's exact build/test/lint/run commands.
   - `plan.md`: the implementation plan.
   - `log.md`: what each phase did, one short entry per phase or review round:
-    findings and verdicts, manual checks and what you saw, CI fixes.
+    findings and verdicts, manual checks and what you saw, CI fixes. Start each entry
+    with the phase it belongs to (`Phase 4: implement`, `Review round 2`, `Manual
+    verification`, `PR`, `CI`), as a heading or a `- ` line: `/work-backlog` reads the
+    phase from the last entry.
 - **One writer at a time.** Only one subagent edits the working tree at a time.
   Read-only subagents may run in parallel.
 - **Bounded reports.** Every brief asks for a short structured report (under ~40 lines):
