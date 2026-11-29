@@ -12,7 +12,8 @@
 # 3. Runs `mise bootstrap -E <profile>`, which clones this repo to
 #    ~/Documents/Dev/dotfiles and applies .config/mise/config.toml plus the
 #    profile's config.<profile>.toml: packages, repos, dotfiles, macOS settings,
-#    tools and the bootstrap task.
+#    tools and the bootstrap task. With a terminal, it first asks for the
+#    profile's [vars] that have no saved answer (the work git identity).
 #
 # Safe to run again. Extra arguments go to `mise bootstrap` (e.g. --dry-run).
 set -euo pipefail
@@ -105,7 +106,20 @@ log "Running mise bootstrap (profile: $profile)"
 if [[ -d "$REPO_DIR/.git" ]]; then
   REPO_URL="$(git -C "$REPO_DIR" remote get-url origin)"
 fi
-mise bootstrap --yes -E "$profile" ${save_env[@]+"${save_env[@]}"} \
-  --from "$REPO_URL" --from-dir "$REPO_DIR" --config-dir .config/mise "$@"
+# --prompt-vars asks once for the profile's [vars] (the work git identity). Under
+# `curl | bash` stdin is this script, so mise reads answers from the terminal.
+if { : </dev/tty; } 2>/dev/null; then
+  mise bootstrap --yes --prompt-vars -E "$profile" ${save_env[@]+"${save_env[@]}"} \
+    --from "$REPO_URL" --from-dir "$REPO_DIR" --config-dir .config/mise "$@" </dev/tty
+else
+  mise bootstrap --yes -E "$profile" ${save_env[@]+"${save_env[@]}"} \
+    --from "$REPO_URL" --from-dir "$REPO_DIR" --config-dir .config/mise "$@"
+fi
+# The rendered identity has a [user] section only once every work var is set
+# (no terminal, or an empty answer, leaves some unset).
+if [[ "$profile" == work ]] && ! grep -qs '^\[user\]' "$HOME/.config/git-profile/identity"; then
+  log "The work git identity isn't complete, so git can't commit yet. In a terminal, run:"
+  echo "  mise vars prompt && mise bootstrap --only files"
+fi
 
 log "Done. Log out and back in so keyboard and other macOS settings take effect."

@@ -1,18 +1,21 @@
 # Global git config. ~/.config/git is a symlink to this directory ([dotfiles]
 # in ~/.config/mise/config.toml), so `git config --global` edits this file
 # as long as ~/.gitconfig doesn't exist.
+#
+# Identity (name, email, signing key, allowed signers) is per profile and comes
+# from ~/.config/git-profile/identity, included at the end of this file. It
+# overrides anything set here, so `git config --global user.email ...` has no
+# effect: change the profile's identity instead (README, Git section).
 
+# Never guess an author from the hostname: without the identity file, commits fail.
 [user]
-	name = Kirill Sysoev
-	email = k.sysoev@me.com
-	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILQUdlfvHRBjMLM9TKWBxKvOBx5B0hHOf05rJSP5m/Me
+	useConfigOnly = true
 
-# Sign every commit with the SSH key above, via ssh-keygen and the ssh-agent
-# (the key is loaded from the macOS Keychain at login).
+# Sign every commit with the profile's SSH key, via ssh-keygen and the ssh-agent
+# (the key is loaded from the macOS Keychain at login). Without a signing key
+# from the identity file, signing fails instead of using another key.
 [gpg]
 	format = ssh
-[gpg "ssh"]
-	allowedSignersFile = ~/.config/git/allowed_signers
 [commit]
 	gpgsign = true
 
@@ -35,3 +38,10 @@
 	smudge = git-lfs smudge -- %f
 	process = git-lfs filter-process
 	required = true
+
+# The profile's identity, outside this repo: a symlink to home/identity on the
+# home profile, rendered from prompted mise vars on the work profile. Last, so
+# nothing above can override it. A missing file is skipped silently, which
+# leaves no identity at all.
+[include]
+	path = ~/.config/git-profile/identity
