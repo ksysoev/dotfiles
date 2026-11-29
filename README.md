@@ -1,19 +1,21 @@
 # dotfiles
 
 Configuration for my macOS dev machine, applied with
-[`mise bootstrap`](https://mise.jdx.dev/bootstrap.html). One config file,
-[`.config/mise/config.toml`](.config/mise/config.toml), declares the whole machine:
+[`mise bootstrap`](https://mise.jdx.dev/bootstrap.html).
+[`.config/mise/config.toml`](.config/mise/config.toml) declares what every machine gets, and
+the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
+[`config.home.toml`](.config/mise/config.home.toml), so work machines don't get them:
 
 | Section | What it manages |
 |---|---|
-| `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude, wsget), pinned in `mise.lock` |
-| `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed) |
+| `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude; wsget *(home)*), pinned in `mise.lock` (`mise.home.lock` for the home ones) |
+| `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed); hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
-| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Claude Code), plus the `PATH` line in `~/.zprofile` |
+| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the Claude Code skills and the `~/.ssh/config` block *(home)* |
 | `[bootstrap.mise_shell_activate]` | mise shims in `~/.zprofile` for login shells and GUI apps |
 | `[bootstrap.macos.launchd.agents]` | Loads SSH keys from the macOS Keychain into the agent at login |
 | `[bootstrap.settings.macos.*]` | Dock, Finder, key repeat, dark mode, hot corner, Caps Lock → Control |
-| `[bootstrap.hooks]` | Backs up files that would block a symlink; syncs SSH keys with iCloud Drive |
+| `[bootstrap.hooks]` | Checks the profile; backs up files that would block a symlink; syncs SSH keys with iCloud Drive *(home)* |
 | `[tasks.bootstrap]` | Final step: Neovim plugins at their `lazy-lock.json` versions |
 
 ## Setting up a new Mac
@@ -51,8 +53,9 @@ Every machine runs under one profile: `home` for a personal Mac or `work` for a 
 [`config.work.toml`](.config/mise/config.work.toml) (mise's `config.<env>.toml`, selected with `-E`).
 
 The profile is saved per machine in `~/.config/mise/miserc.local.toml` (`env = ["home"]`), so
-every mise command, `mise bootstrap --update` included, uses it without `-E`. The file and any
-per-profile lockfiles (`mise.<env>.lock`) are gitignored.
+every mise command, `mise bootstrap --update` included, uses it without `-E`. That file is
+gitignored. A profile's own lockfile (`mise.<env>.lock`) is committed once the profile
+declares `[tools]` (`mise.home.lock` today) and gitignored otherwise.
 
 | Task | Command |
 |---|---|
@@ -63,7 +66,13 @@ per-profile lockfiles (`mise.<env>.lock`) are gitignored.
 
 To add something only one profile gets, put it in that profile's file, in the same section
 `config.toml` would use (`[tools]`, `[bootstrap.packages]`, `[dotfiles]`, …), then run
-`mise bootstrap`.
+`mise bootstrap`. Hooks add up: a profile's `[bootstrap.hooks.<phase>]` runs after the one in
+`config.toml` instead of replacing it.
+
+| Profile | What only it gets |
+|---|---|
+| `home` | wsget; hugo, imagemagick, img2pdf; the Claude Code skills; the SSH key sync hook and the `~/.ssh/config` block |
+| `work` | Nothing yet |
 
 To switch a machine to the other profile, first remove what the old profile's files created,
 then apply and save the new one:
@@ -113,11 +122,17 @@ mise outdated --bump               # include versions outside them (e.g. python 
 mise upgrade                       # upgrade and update mise.lock
 ```
 
+`mise use -g` always writes the shared `config.toml`. For a home-only or work-only tool, add
+the line to `[tools]` in `config.home.toml` or `config.work.toml` by hand, then run
+`mise lock --global` to pin it in that profile's `mise.<env>.lock` (commit it, and un-ignore
+`mise.work.lock` in `.config/mise/.gitignore` for the first work tool).
+
 Commit `.config/mise/` afterwards.
 
 ### Changing packages
 
-Add or remove a `"brew:<formula>"` / `"brew-cask:<cask>"` line in `[bootstrap.packages]`,
+Add or remove a `"brew:<formula>"` / `"brew-cask:<cask>"` line in `[bootstrap.packages]`
+of `config.toml` (every machine) or of `config.home.toml` / `config.work.toml` (one profile),
 then run `mise bootstrap --only packages`. Tap formulae use the full name
 (`"brew:ksysoev/wsget/wsget"`).
 
@@ -149,7 +164,11 @@ Keep `~/.gitconfig` absent. If it exists, git reads it after this config and
 
 ### SSH keys
 
-The private keys aren't in this repo. They're backed up to **iCloud Drive → `Backups/ssh`**,
+The key sync and the `~/.ssh/config` block below are home-only: they live in
+`config.home.toml`, and a work machine gets neither. The `ssh-load-keychain` LaunchAgent is
+shared, and so is the git config, which signs commits with the github key and uses SSH for
+GitHub: on a work machine, set up a key and its `~/.ssh/config` entry by hand. The private
+keys aren't in this repo. They're backed up to **iCloud Drive → `Backups/ssh`**,
 and every `mise bootstrap` syncs them with
 [`bootstrap/ssh-keys.sh`](bootstrap/ssh-keys.sh), run as a `post-dotfiles` hook:
 
@@ -174,7 +193,7 @@ After that:
   so git can sign commits right away.
 
 To add a key, put it in `~/.ssh` with a passphrase, then add its name to the hook in
-`[bootstrap.hooks.post-dotfiles]` and to the `~/.ssh/config` block.
+`[bootstrap.hooks.post-dotfiles]` and to the `~/.ssh/config` block, both in `config.home.toml`.
 
 Host-specific entries stay in the part of `~/.ssh/config` that mise doesn't manage, and out of
 this repo. Until the keys are in place, git can't sign commits or reach GitHub over SSH.
@@ -190,7 +209,10 @@ own project settings. Sessions, history, caches and plugins stay local in `~/.cl
 
 Personal skills live in [`claude/skills/`](claude/skills/). Each one is linked into
 `~/.claude/skills/` on its own, because Claude Code reserves `~/.claude/skills/synced/`.
-To add a skill, add its folder here and a matching line under `[dotfiles]` in the mise config.
+The skills below work on GitHub issues and PRs, so only the home profile links them
+(`[dotfiles]` in `config.home.toml`); settings, `CLAUDE.md` and themes are shared.
+To add a skill, add its folder here and a matching line under `[dotfiles]` in
+`config.home.toml`, `config.work.toml`, or `config.toml` for every machine.
 
 | Skill | Use |
 |---|---|

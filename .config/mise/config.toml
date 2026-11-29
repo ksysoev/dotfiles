@@ -2,7 +2,7 @@
 #
 # ~/.config/mise is a symlink to this directory (`mise bootstrap --from` creates it),
 # so `mise use -g` and `mise upgrade` edit these tracked files. Exact tool versions
-# are pinned in mise.lock.
+# are pinned in mise.lock (mise.home.lock for the home profile's tools).
 #
 # Every machine runs under one profile, home or work. Its file (config.home.toml or
 # config.work.toml) is loaded on top of this one. The choice is saved per machine in
@@ -36,7 +36,6 @@ kubectl = "latest"
 aws-cli = "latest"
 # CLI tools from GitHub releases
 claude = "latest"
-"github:ksysoev/wsget" = "latest"
 
 [env]
 # Binaries installed with `go install`
@@ -53,9 +52,6 @@ _.path = ["~/go/bin"]
 "brew:gnu-sed" = "latest"
 "brew:golangci-lint" = "latest"
 "brew:htop" = "latest"
-"brew:hugo" = "latest"
-"brew:imagemagick" = "latest"
-"brew:img2pdf" = "latest"
 "brew:lsd" = "latest"
 "brew:mockery" = "latest"
 "brew:neovim" = "latest"
@@ -87,23 +83,8 @@ _.path = ["~/go/bin"]
 "~/.claude/settings.json" = { source = "~/Documents/Dev/dotfiles/claude/settings.json" }
 "~/.claude/CLAUDE.md" = { source = "~/Documents/Dev/dotfiles/claude/CLAUDE.md" }
 "~/.claude/themes" = { source = "~/Documents/Dev/dotfiles/claude/themes" }
-# Personal skills, linked one by one: ~/.claude/skills/synced is reserved for claude.ai
-"~/.claude/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/claude/skills/implement-issue" }
-"~/.claude/skills/plan-feature" = { source = "~/Documents/Dev/dotfiles/claude/skills/plan-feature" }
-"~/.claude/skills/work-backlog" = { source = "~/Documents/Dev/dotfiles/claude/skills/work-backlog" }
 # Login shells and GUI-launched apps: mise and Homebrew on PATH (no brew CLI needed)
 "~/.zprofile/homebrew" = { line = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"' }
-
-# SSH: keys live in ~/.ssh, passphrases in the macOS Keychain. Host-specific
-# entries stay in the unmanaged part of ~/.ssh/config (kept out of this repo).
-[dotfiles."~/.ssh/config/keychain"]
-block = """
-Host *
-	AddKeysToAgent yes
-	UseKeychain yes
-	IdentityFile ~/.ssh/github_ed25519
-	IdentityFile ~/.ssh/digitalocean_ed25519
-"""
 
 [bootstrap.mise_shell_activate]
 zshrc = false      # .zshrc is tracked and activates mise itself
@@ -193,11 +174,6 @@ echo "dotfiles profile: {{ p | join(sep=",") }}"
 [bootstrap.hooks.pre-dotfiles]
 description = "Back up real files that would block dotfile symlinks"
 run = "~/Documents/Dev/dotfiles/bootstrap/backup-conflicts.sh"
-
-# Same keys as the ~/.ssh/config block above.
-[bootstrap.hooks.post-dotfiles]
-description = "Sync SSH keys with the iCloud Drive backup (Backups/ssh)"
-run = "~/Documents/Dev/dotfiles/bootstrap/ssh-keys.sh github_ed25519 digitalocean_ed25519"
 
 [tasks.bootstrap]
 description = "Final machine setup steps"
