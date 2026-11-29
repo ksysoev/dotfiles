@@ -39,7 +39,11 @@ mkdir -p "$state"
 touch "$titles"
 
 agents="$(claude agents --json --all 2>/dev/null)"
-jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1 || agents='[]'
+agents_ok=1
+if ! jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1; then
+  agents='[]'
+  agents_ok=0
+fi
 prs="$(gh pr list -R "$repo" --state all --limit 200 \
   --json number,url,state,closingIssuesReferences,statusCheckRollup 2>/dev/null)"
 jq -e 'type == "array"' <<<"$prs" >/dev/null 2>&1 || prs=''
@@ -54,15 +58,17 @@ mtime() {
   echo "$t"
 }
 
-# ago <epoch>: "HH:MM (Nm ago)" or "HH:MM (Nh ago)".
+# ago <epoch>: "HH:MM (Nm ago)", "HH:MM (Nh ago)" or "HH:MM (Nd ago)".
 ago() {
   local hm mins
   hm="$(date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M)"
   mins=$(((now - $1) / 60))
   if [ "$mins" -lt 60 ]; then
     echo "$hm (${mins}m ago)"
-  else
+  elif [ "$mins" -lt 2880 ]; then
     echo "$hm ($((mins / 60))h ago)"
+  else
+    echo "$hm ($((mins / 1440))d ago)"
   fi
 }
 
@@ -83,7 +89,8 @@ title() {
   echo "${t:-?}"
 }
 
-# log_phase <log.md>: the phase of the last heading or bullet that names one.
+# log_phase <log.md>: the phase of the last entry that names one. Entries are
+# headings, or top-level bullets when the log has no phase headings.
 log_phase() {
   awk '
     # Only the label an entry starts with counts, not words later in the line.
@@ -115,9 +122,11 @@ log_phase() {
       else if (p == "" && l ~ /^plan/) p = "planning"
       else if (p == "" && l ~ /^(explor|requirement)/) p = "exploring"
       if (p == "reviewing" && match(l, /round [0-9]+/)) p = "reviewing (round " substr(l, RSTART + 6, RLENGTH - 6) ")"
-      if (p != "") last = p
+      if (p != "" && $0 ~ /^#/) hlast = p
+      else if (p != "") blast = p
     }
-    END { print last }' "$1"
+    # A log with heading entries keeps notes in its bullets: read the headings.
+    END { print (hlast != "" ? hlast : blast) }' "$1"
 }
 
 # pr_ci <issue>: "#<num> <ci>" for the newest PR that closes the issue, or "-".
@@ -132,8 +141,10 @@ pr_ci() {
           elif .state == "CLOSED" then "closed"
           elif ($c | length) == 0 then "no checks"
           elif any($c[]; (.conclusion // .state // "" | ascii_upcase)
-            | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED")) then "red"
+            | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE")) then "red"
           elif any($c[]; (.status // "COMPLETED") != "COMPLETED" or .state == "PENDING" or .state == "EXPECTED") then "pending"
+          elif any($c[]; (.conclusion // .state // "SUCCESS" | ascii_upcase)
+            | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not) then "red"
           else "green" end)
       end' <<<"$prs"
 }
@@ -152,6 +163,7 @@ while IFS=$'\t' read -r issue id reported _; do
   notes="$common/implement-issue/$issue"
   row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0] | "\(.state // "gone")\t\(.sessionId // "")"' <<<"$agents")"
   cur="${row%%$'\t'*}"
+  [ "$agents_ok" -eq 0 ] && cur="?"
   sid="${row#*$'\t'}"
 
   phase=""
@@ -178,30 +190,36 @@ while IFS=$'\t' read -r issue id reported _; do
     fi
   fi
 
+  # Newest of: the transcript, its subagent transcripts, the notes files.
   t=""
+  files=()
   if [ -n "$sid" ]; then
-    for f in "$projects"/*/"$sid".jsonl; do
-      [ -f "$f" ] && t="$(mtime "$f")" && break
+    for f in "$projects"/*/"$sid".jsonl "$projects"/*/"$sid"; do
+      [ -e "$f" ] && files+=("$f")
     done
   fi
-  if [ -z "$t" ] && [ -d "$notes" ]; then
-    for f in "$notes"/*; do
-      [ -f "$f" ] || continue
+  [ -d "$notes" ] && files+=("$notes")
+  if [ "${#files[@]}" -gt 0 ]; then
+    while IFS= read -r f; do
       m="$(mtime "$f")"
       [ -n "$m" ] || continue
-      [ -z "$t" ] || [ "$m" -gt "$t" ] && t="$m"
-    done
+      if [ -z "$t" ] || [ "$m" -gt "$t" ]; then t="$m"; fi
+    done < <(find "${files[@]}" -type f 2>/dev/null)
   fi
   activity="-"
   [ -n "$t" ] && activity="$(ago "$t")"
 
   blocked="-"
-  if [ "$cur" = "blocked" ]; then
+  if [ -n "$result" ]; then
+    case "$result" in "status: stopped"* | "status: failed"*) blocked="see result.md" ;; esac
+  elif [ "$cur" = "?" ]; then
+    blocked="?"
+  elif [ "$cur" = "blocked" ]; then
     blocked="needs you: claude attach $id"
+  elif [ "$reported" = "ended" ] || [ "$cur" = "failed" ] || [ "$cur" = "stopped" ] || [ "$cur" = "gone" ]; then
+    blocked="ended ($cur) with no result: claude attach $id"
   elif [ "$reported" = "stalled" ]; then
     blocked="stalled: idle with no result"
-  else
-    case "$result" in "status: stopped"* | "status: failed"*) blocked="see result.md" ;; esac
   fi
 
   cells="$(cell "$(title "$issue")") | $id | $(cell "$phase" 50)"
@@ -223,7 +241,7 @@ else
     } | awk -F'\t' '
       NR == FNR { taken[$1] = 1; next }
       $2 == "ready" && !($1 in taken) { ready++ }
-      $2 == "blocked" { blocked++; b = b (b == "" ? "" : ", ") "#" $1 " ← " $3 }
+      $2 == "blocked" && !($1 in taken) { blocked++; b = b (b == "" ? "" : ", ") "#" $1 " ← " $3 }
       $2 == "has-pr" { waiting++; w = w (w == "" ? "" : ", ") "#" $1 }
       END {
         line = "queue: " (ready + 0) " ready · " (blocked + 0) " blocked"
@@ -238,6 +256,11 @@ echo "$queue" >>"$out"
 sig="$sig$queue"
 
 sum="$(printf '%s' "$sig" | cksum)"
+# Without the agent states the table can't be trusted: don't post it as a change.
+if [ "$if_changed" -eq 1 ] && [ "$agents_ok" -eq 0 ]; then
+  rm -f "$out"
+  exit 0
+fi
 if [ "$if_changed" -eq 1 ] && [ "$sum" = "$(cat "$state/status.sig" 2>/dev/null)" ]; then
   rm -f "$out"
   exit 0
