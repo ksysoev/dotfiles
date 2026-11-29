@@ -172,8 +172,9 @@ while IFS=$'\t' read -r issue id reported _; do
     result="$(head -n1 "$notes/result.md")"
     case "$result" in
       "status: pr-open"*) phase="PR open" ;;
-      "status: stopped"*) phase="stopped:${result#status: stopped}" ;;
-      "status: failed"*) phase="failed:${result#status: failed}" ;;
+      "status: stopped "*) phase="stopped: ${result#status: stopped }" ;;
+      "status: failed "*) phase="failed: ${result#status: failed }" ;;
+      "status: stopped" | "status: failed") phase="${result#status: }" ;;
       *) phase="$result" ;;
     esac
   fi
@@ -241,7 +242,11 @@ else
     } | awk -F'\t' '
       NR == FNR { taken[$1] = 1; next }
       $2 == "ready" && !($1 in taken) { ready++ }
-      $2 == "blocked" && !($1 in taken) { blocked++; b = b (b == "" ? "" : ", ") "#" $1 " ← " $3 }
+      $2 == "blocked" && !($1 in taken) {
+        blocked++
+        if (blocked <= 5) b = b (b == "" ? "" : ", ") "#" $1 " ← " $3
+        else if (blocked == 6) b = b ", …"
+      }
       $2 == "has-pr" { waiting++; w = w (w == "" ? "" : ", ") "#" $1 }
       END {
         line = "queue: " (ready + 0) " ready · " (blocked + 0) " blocked"

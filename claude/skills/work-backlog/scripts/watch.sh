@@ -25,7 +25,7 @@ parallel="${4:-1}"
 update_every="${5:-10}"
 
 case "$update_every" in
-  '' | *[!0-9]*) ok=0 ;;
+  '' | *[!0-9]* | ????*) ok=0 ;;
   *)
     update_every=$((10#$update_every))
     [ "$update_every" -ge 5 ] && [ "$update_every" -le 30 ] && ok=1 || ok=0 ;;
