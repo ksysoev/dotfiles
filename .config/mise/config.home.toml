@@ -3,3 +3,34 @@
 #
 # Put entries here that only belong on a personal Mac, in the same sections
 # config.toml uses ([tools], [bootstrap.packages], [dotfiles], ...).
+
+[tools]
+"github:ksysoev/wsget" = "latest"
+
+[bootstrap.packages]
+"brew:hugo" = "latest"
+"brew:imagemagick" = "latest"
+"brew:img2pdf" = "latest"
+
+[dotfiles]
+# Personal skills, linked one by one: ~/.claude/skills/synced is reserved for claude.ai.
+# They work on GitHub issues and PRs, so work machines don't get them.
+"~/.claude/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/claude/skills/implement-issue" }
+"~/.claude/skills/plan-feature" = { source = "~/Documents/Dev/dotfiles/claude/skills/plan-feature" }
+"~/.claude/skills/work-backlog" = { source = "~/Documents/Dev/dotfiles/claude/skills/work-backlog" }
+
+# SSH: keys live in ~/.ssh, passphrases in the macOS Keychain. Host-specific
+# entries stay in the unmanaged part of ~/.ssh/config (kept out of this repo).
+[dotfiles."~/.ssh/config/keychain"]
+block = """
+Host *
+	AddKeysToAgent yes
+	UseKeychain yes
+	IdentityFile ~/.ssh/github_ed25519
+	IdentityFile ~/.ssh/digitalocean_ed25519
+"""
+
+# Same keys as the ~/.ssh/config block above.
+[bootstrap.hooks.post-dotfiles]
+description = "Sync SSH keys with the iCloud Drive backup (Backups/ssh)"
+run = "~/Documents/Dev/dotfiles/bootstrap/ssh-keys.sh github_ed25519 digitalocean_ed25519"
