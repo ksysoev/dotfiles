@@ -15,8 +15,9 @@
 # file in the notes dir. PR / CI is the newest PR that closes the issue,
 # then its merge state from <state-dir>/prs.tsv (written by merge.sh):
 # waiting for CI, waiting for review (a required or re-review), waiting for
-# GitHub (mergeability), blocked by GitHub, gate unknown (retried), held:
-# draft, sent back n/2, merge failed, gave up (<kind>) or merged, as in
+# GitHub (mergeability), blocked by GitHub, in merge queue, gate unknown
+# (retried), held: draft, sent back n/2, sent back (behind), merge failed,
+# gave up (<kind>) or merged, as in
 # `#23 red · sent back 1/2`. Phase is merged once merge.sh merged it.
 # Blocked on tells a permission prompt from a plain-text question (which the
 # coordinator answers) and a dialog (which needs you), a worker still stuck
@@ -166,10 +167,12 @@ merge_state() {
   awk -F'\t' -v n="$1" -v max="${MAX_FIX:-2}" '$1 == n {
     split($6, v, " ")
     if ($4 == "merged") l = "merged"
+    else if ($4 == "fixing" && v[1] == "behind") l = "sent back (behind)"
     else if ($4 == "fixing") l = "sent back " $5 "/" max
     else if ($4 == "gave-up") l = "gave up (" v[1] ")"
     else if ($4 == "held") l = "held: " v[1]
     else if ($6 == "merge-failed") l = "merge failed"
+    else if ($6 == "queued") l = "in merge queue"
     else if (v[1] == "pending" && v[2] == "ci") l = "waiting for CI"
     else if (v[1] == "pending" && v[2] == "review") l = "waiting for review"
     else if (v[1] == "pending" && v[2] == "mergeable") l = "waiting for GitHub"

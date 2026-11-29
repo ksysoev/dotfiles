@@ -10,12 +10,19 @@
 #                                      commit (squash, else merge, else rebase,
 #                                      as the repo allows), remote branch
 #                                      deleted; unblocks lists the blocked
-#                                      issues whose only blocker was <issue>.
+#                                      issues whose only blocker was <issue>
+#                                      (? when backlog.sh fails).
 #                                      "(issue still open)" is added when the
 #                                      issue isn't closed MERGE_CLOSE_WAIT_SEC
 #                                      (60 s) later. When someone else merged
-#                                      it, <method> is - and unblocks is ?.
+#                                      it, <method> is - and unblocks is ?
+#                                      (its branch is deleted when it merged
+#                                      from our queued request).
 #   merge-failed <issue> <pr> <error>  gh pr merge failed; still waiting
+#   waiting <issue> <pr> queued        gh pr merge succeeded but the PR is not
+#                                      merged yet (merge queue or auto-merge):
+#                                      branch kept, the watcher reports when
+#                                      it merges
 #   waiting <issue> <pr> <verdict>     pending CI, review, mergeability or a
 #                                      GitHub block
 #   held <issue> <pr> draft            a draft: waits until marked ready
@@ -26,19 +33,29 @@
 #                                      <file> (<git-common-dir>/implement-issue/
 #                                      <issue>/merge-fix-<k>.md), and its
 #                                      result.md was renamed to result.<k>.md
-#                                      so watch.sh sees it working again
+#                                      so watch.sh sees it working again.
+#                                      behind uses no attempt: <k> is the
+#                                      attempts so far, the files are named
+#                                      merge-fix-behind-<epoch>.md and
+#                                      result.behind-<epoch>.md
 #   gave-up <issue> <pr> <kind> <summary>
-#                                      still failing after MAX_FIX (2) fixes,
-#                                      or the PR was closed
+#                                      red, conflict or changes-requested
+#                                      after MAX_FIX (2) fixes
+#   gave-up <issue> <pr> closed -      the PR was closed
 #   unknown <issue> <pr> <reason>      a gh call failed; recorded as waiting
 #                                      with verdict "unknown <reason>", so the
-#                                      watcher retries it (attempts kept)
+#                                      watcher retries it (attempts kept). Also
+#                                      when prs.tsv stays locked: then nothing
+#                                      is recorded
 #
 # prs.tsv, one row per issue, rewritten in place (only this script writes it):
 #
 #   <issue>  <session>  <pr>  <state>  <attempts>  <verdict>  <updated-epoch>
 #
-# state is waiting, held, fixing, merged or gave-up. Never force-pushes,
+# state is waiting, held, fixing, merged or gave-up. A run holds the lock
+# <state-dir>/prs.lock (a directory) from reading prs.tsv to writing it; it
+# waits up to LOCK_WAIT_SEC (30 s) for it and takes over a lock older than
+# LOCK_STALE_SEC (120 s). Run it for one PR at a time. Never force-pushes,
 # never touches local branches, never messages the worker.
 set -uo pipefail
 
@@ -52,16 +69,44 @@ pr="${6:?missing pr number}"
 MAX_FIX="${MAX_FIX:-2}"
 MERGE_CLOSE_WAIT_SEC="${MERGE_CLOSE_WAIT_SEC:-60}"
 MERGE_CLOSE_POLL_SEC="${MERGE_CLOSE_POLL_SEC:-5}"
+LOCK_WAIT_SEC="${LOCK_WAIT_SEC:-30}"
+LOCK_STALE_SEC="${LOCK_STALE_SEC:-120}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 notes="$common/implement-issue/$issue"
 prs="$state/prs.tsv"
+lock="$state/prs.lock"
 mkdir -p "$state"
-touch "$prs"
 
+# mtime <file>: modification time in epoch seconds (BSD stat, then GNU stat).
+mtime() {
+  local t
+  t="$(stat -f %m "$1" 2>/dev/null)"
+  case "$t" in '' | *[!0-9]*) t="$(stat -c %Y "$1" 2>/dev/null)" ;; esac
+  echo "$t"
+}
+
+waited=0
+until mkdir "$lock" 2>/dev/null; do
+  held_since="$(mtime "$lock")"
+  if [ -n "$held_since" ] && [ $(($(date +%s) - held_since)) -ge "$LOCK_STALE_SEC" ]; then
+    rmdir "$lock" 2>/dev/null
+    continue
+  fi
+  if [ "$waited" -ge "$LOCK_WAIT_SEC" ]; then
+    echo "unknown $issue $pr prs.tsv is locked by another merge.sh ($lock)"
+    exit 0
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done
+trap 'rmdir "$lock" 2>/dev/null' EXIT
+
+touch "$prs"
 attempts="$(awk -F'\t' -v n="$issue" '$1 == n {print $5; exit}' "$prs")"
 attempts="${attempts:-0}"
+recorded="$(awk -F'\t' -v n="$issue" '$1 == n {print $6; exit}' "$prs")"
 
 # record <state> <attempts> <verdict>: replaces the issue's row in prs.tsv.
 record() {
@@ -72,11 +117,15 @@ record() {
   mv "$tmp" "$prs"
 }
 
-# unblocked: "#a,#b" for the blocked issues whose only blocker is <issue>, or "-".
+# unblocked: "#a,#b" for the blocked issues whose only blocker is <issue>,
+# "-" for none, "?" when backlog.sh fails.
 unblocked() {
-  local list
-  list="$("$here/backlog.sh" "$repo" "$milestone" 2>/dev/null |
-    awk -F'\t' -v b="#$issue" '$2 == "blocked" && $3 == b {printf "%s#%s", (n++ ? "," : ""), $1}')"
+  local backlog list
+  if ! backlog="$("$here/backlog.sh" "$repo" "$milestone" 2>/dev/null)"; then
+    echo "?"
+    return
+  fi
+  list="$(awk -F'\t' -v b="#$issue" '$2 == "blocked" && $3 == b {printf "%s#%s", (n++ ? "," : ""), $1}' <<<"$backlog")"
   echo "${list:--}"
 }
 
@@ -172,12 +221,24 @@ case "$kind" in
       echo "merge-failed $issue $pr $(printf '%s\n' "$out" | grep . | tail -n1)"
       exit 0
     fi
+    # A merge queue or auto-merge accepts the request without merging yet.
+    now_state="$(gh pr view "$pr" -R "$repo" --json state -q .state 2>/dev/null)"
+    if [ "$now_state" != "MERGED" ]; then
+      record waiting "$attempts" queued
+      echo "waiting $issue $pr queued"
+      exit 0
+    fi
     # A repo that deletes merged branches itself answers 422 or 404: fine.
     gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1
     record merged "$attempts" "merged $method"
     echo "merged $issue $pr $method unblocks $unblocks$(wait_closed)"
     ;;
   merged)
+    # Merged from our queued request: the branch is still ours to delete.
+    if [ "$recorded" = "queued" ]; then
+      branch="$(gh pr view "$pr" -R "$repo" --json headRefName -q .headRefName 2>/dev/null)"
+      [ -n "$branch" ] && gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1
+    fi
     # Merged elsewhere: the backlog no longer shows what it blocked.
     record merged "$attempts" merged
     echo "merged $issue $pr - unblocks ?$(wait_closed)"
@@ -192,9 +253,19 @@ case "$kind" in
     ;;
   closed)
     record gave-up "$attempts" closed
-    echo "gave-up $issue $pr closed"
+    echo "gave-up $issue $pr closed -"
     ;;
-  red | conflict | behind | changes-requested)
+  behind)
+    # Keeping up with the base branch is not the worker's failure: no attempt.
+    stamp="$(date +%s)"
+    mkdir -p "$notes"
+    file="$notes/merge-fix-behind-$stamp.md"
+    fix_details "$kind" "$verdict" "$file"
+    [ -f "$notes/result.md" ] && mv "$notes/result.md" "$notes/result.behind-$stamp.md"
+    record fixing "$attempts" "$verdict"
+    echo "fix $issue $pr behind $attempts/$MAX_FIX $file"
+    ;;
+  red | conflict | changes-requested)
     if [ "$attempts" -ge "$MAX_FIX" ]; then
       record gave-up "$attempts" "$verdict"
       summary="${verdict#"$kind"}"

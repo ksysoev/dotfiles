@@ -38,16 +38,20 @@
 #
 # The gate verdict counts as new when its first word changes (its first two
 # for pending: pending ci, review, mergeable or blocked). A row recorded as
-# merge-failed or unknown whose gate now passes is retried on a timer, not on
+# merge-failed, queued or unknown whose gate now passes is retried on a timer, not on
 # every poll: once its prs.tsv update is RETRY_SEC (default 600) old.
 # unknown verdicts from gate.sh are ignored.
 #
 # A finished worker whose result.md is gone was sent back by merge.sh to fix
 # its PR: it counts as working again and prints finished for its new result.
+# If it wrote the new result.md between two polls, the row is still finished:
+# then a prs.tsv state of fixing with a result.md newer than (or as new as)
+# that row's update prints finished again, once per result.md.
 #
 # Reported states are written back to sessions.tsv so an event is printed once.
 # A reported block keeps its kind (needs-input:<kind>, still-blocked:<kind>).
-# Its last column is when the session went idle (done) or blocked, else "-".
+# Its last column is when the session went idle (done) or blocked, for a
+# finished one the mtime of the result.md it reported, else "-".
 set -uo pipefail
 
 state="${1:?usage: watch.sh <state-dir> <owner/repo> <milestone> <parallel> [update-every-min]}"
@@ -84,6 +88,20 @@ answers="$state/answers.tsv"
 prs="$state/prs.tsv"
 projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 touch "$sessions" "$handled"
+
+# mtime <file>: modification time in epoch seconds (BSD stat, then GNU stat).
+mtime() {
+  local t
+  t="$(stat -f %m "$1" 2>/dev/null)"
+  case "$t" in '' | *[!0-9]*) t="$(stat -c %Y "$1" 2>/dev/null)" ;; esac
+  echo "$t"
+}
+
+# fixed_since <issue>: the prs.tsv update epoch when merge.sh sent the issue's
+# PR back to fix (state fixing), else nothing.
+fixed_since() {
+  awk -F'\t' -v n="$1" '$1 == n && $4 == "fixing" {print $7; exit}' "$prs" 2>/dev/null
+}
 
 # last_assistant <sessionId>: "<epoch>\t<q>" for the transcript's last
 # assistant entry, where q is 1 when a line of its text starts with QUESTION:
@@ -138,11 +156,19 @@ while true; do
     if [ "$reported" = "finished" ] && [ ! -s "$result" ]; then
       reported="working" since="-" new="working"
     fi
+    # Sent back and already finished again between two polls.
+    if [ "$reported" = "finished" ]; then
+      sent="$(fixed_since "$issue")"
+      written="$(mtime "$result")"
+      if [ -n "$sent" ] && [ -n "$written" ] && [ "$written" -ge "$sent" ] && [ "$written" != "$since" ]; then
+        reported="working"
+      fi
+    fi
 
     if [ -s "$result" ]; then
       if [ "$reported" != "finished" ]; then
         events+=("finished $issue $id $(head -n1 "$result")")
-        new="finished"
+        new="finished" since="$(mtime "$result")"
       fi
     else
       last=""
@@ -246,7 +272,7 @@ while true; do
       new_class="$(gate_class "$verdict")"
       old_class="$(gate_class "$recorded")"
       case "$old_class" in
-        merge-failed | unknown)
+        merge-failed | queued | unknown)
           if [ "$new_class" = "pass" ]; then
             case "${updated:-}" in '' | *[!0-9]*) updated=0 ;; esac
             [ $((now - updated)) -ge "$RETRY_SEC" ] || continue
