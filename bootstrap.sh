@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Set up a new Mac from this repo:
 #
-#   curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh | DOTFILES_PROFILE=home bash
+#
+# DOTFILES_PROFILE (home or work) picks the machine's profile and is saved, so
+# later runs can leave it out. Without one given or saved, the script stops
+# before changing anything.
 #
 # 1. Installs the Xcode Command Line Tools (git, compilers) without the GUI dialog
 # 2. Installs mise
-# 3. Runs `mise bootstrap`, which clones this repo to ~/Documents/Dev/dotfiles and
-#    applies .config/mise/config.toml: packages, repos, dotfiles, macOS settings,
+# 3. Runs `mise bootstrap -E <profile>`, which clones this repo to
+#    ~/Documents/Dev/dotfiles and applies .config/mise/config.toml plus the
+#    profile's config.<profile>.toml: packages, repos, dotfiles, macOS settings,
 #    tools and the bootstrap task.
 #
 # Safe to run again. Extra arguments go to `mise bootstrap` (e.g. --dry-run).
@@ -14,8 +19,27 @@ set -euo pipefail
 
 REPO_URL="${DOTFILES_REPO:-https://github.com/ksysoev/dotfiles.git}"
 REPO_DIR="$HOME/Documents/Dev/dotfiles"
+# Where `mise bootstrap --save-env` keeps the profile (~/.config/mise links into the repo).
+SAVED_ENV_FILE="${MISE_CONFIG_DIR:-$HOME/.config/mise}/miserc.local.toml"
 
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+
+# $1 starts the message; the rest is the same as the guard hook in .config/mise/config.toml.
+profile_error() {
+  cat >&2 <<EOF
+$1 (home or work). Run:
+  curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh | DOTFILES_PROFILE=home bash
+or, once mise is installed: mise bootstrap -E home --save-env
+EOF
+  exit 1
+}
+
+# Prints the environment saved in miserc.local.toml (mise writes env = ["home"]), if any.
+# Only the first name is read; the guard hook rejects a list of several.
+saved_profile() {
+  [[ -f "$SAVED_ENV_FILE" ]] || return 0
+  sed -n "s/^[[:space:]]*env[[:space:]]*=[[:space:]]*\[[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$SAVED_ENV_FILE" | head -n1
+}
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "bootstrap.sh is for macOS" >&2
@@ -26,6 +50,21 @@ if (($(sw_vers -productVersion | cut -d. -f1) < 15)); then
   echo "bootstrap.sh needs macOS 15 or later (found $(sw_vers -productVersion))" >&2
   exit 1
 fi
+
+# --- 0. Profile ----------------------------------------------------------------
+# Checked first, so a missing or mistyped profile changes nothing.
+save_env=()
+if [[ -n "${DOTFILES_PROFILE:-}" ]]; then
+  profile="$DOTFILES_PROFILE"
+  save_env=(--save-env)
+else
+  profile="$(saved_profile)"
+  [[ -n "$profile" ]] || profile_error "No dotfiles profile selected"
+fi
+case "$profile" in
+  home | work) ;;
+  *) profile_error "Unknown dotfiles profile '$profile'" ;;
+esac
 
 # --- 1. Xcode Command Line Tools ---------------------------------------------
 if ! xcode-select -p >/dev/null 2>&1; then
@@ -59,14 +98,14 @@ if ! command -v mise >/dev/null; then
 fi
 
 # --- 3. mise bootstrap -------------------------------------------------------
-log "Running mise bootstrap"
+log "Running mise bootstrap (profile: $profile)"
 # Clones the repo on the first run and reuses the checkout afterwards. mise
 # requires --from to match the checkout's origin exactly (SSH and HTTPS differ),
 # so an existing checkout's own origin is used.
 if [[ -d "$REPO_DIR/.git" ]]; then
   REPO_URL="$(git -C "$REPO_DIR" remote get-url origin)"
 fi
-mise bootstrap --yes \
+mise bootstrap --yes -E "$profile" ${save_env[@]+"${save_env[@]}"} \
   --from "$REPO_URL" --from-dir "$REPO_DIR" --config-dir .config/mise "$@"
 
 log "Done. Log out and back in so keyboard and other macOS settings take effect."

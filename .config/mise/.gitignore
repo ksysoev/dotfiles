@@ -1,0 +1,5 @@
+# ~/.config/mise links here, so files mise writes per machine land in the repo.
+# The profile this machine uses (written by `mise bootstrap --save-env`)
+miserc.local.toml
+# Lockfiles for a profile's own config file
+mise.*.lock

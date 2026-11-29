@@ -18,25 +18,72 @@ Configuration for my macOS dev machine, applied with
 
 ## Setting up a new Mac
 
-Requires macOS 15 or later.
+Requires macOS 15 or later. Pick the [profile](#profiles), `home` or `work`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh | DOTFILES_PROFILE=home bash
 ```
 
 [`bootstrap.sh`](bootstrap.sh):
-1. installs the Xcode Command Line Tools (asks for your password);
-2. installs mise into `~/.local/bin`;
-3. runs `mise bootstrap --from <this repo>`. That clones the repo to `~/Documents/Dev/dotfiles`,
-   links `~/.config/mise` to `.config/mise/` and applies everything in the table above.
+1. checks the profile, and stops before changing anything if none is given or saved,
+   or if the name is unknown;
+2. installs the Xcode Command Line Tools (asks for your password);
+3. installs mise into `~/.local/bin`;
+4. runs `mise bootstrap -E <profile> --save-env --from <this repo>`. That clones the repo to
+   `~/Documents/Dev/dotfiles`, links `~/.config/mise` to `.config/mise/`, saves the profile
+   and applies everything in the table above plus the profile's own file.
 
 Then **log out and back in** so the keyboard and other macOS settings take effect.
 
-To see what would happen first, run the script with `--dry-run`.
+To see what would happen first, run the script with `--dry-run` (keep `DOTFILES_PROFILE`:
+a dry run saves nothing). After a real run, running it again without `DOTFILES_PROFILE`
+reuses the saved profile.
 
 If a real file is already where a symlink should go (for example a `~/.zshrc` an
 installer created), the hook moves it to `<name>.bak.<timestamp>` before linking.
 Nothing is deleted.
+
+## Profiles
+
+Every machine runs under one profile: `home` for a personal Mac or `work` for a work Mac.
+`config.toml` holds what every machine gets. The profile adds its own file on top:
+[`config.home.toml`](.config/mise/config.home.toml) or
+[`config.work.toml`](.config/mise/config.work.toml) (mise's `config.<env>.toml`, selected with `-E`).
+
+The profile is saved per machine in `~/.config/mise/miserc.local.toml` (`env = ["home"]`), so
+every mise command, `mise bootstrap --update` included, uses it without `-E`. The file and any
+per-profile lockfiles (`mise.<env>.lock`) are gitignored.
+
+| Task | Command |
+|---|---|
+| Pick a profile on a new Mac | `curl -fsSL …/bootstrap.sh \| DOTFILES_PROFILE=work bash` (see [above](#setting-up-a-new-mac)) |
+| Existing machine set up before profiles (one time) | `mise bootstrap -E home --save-env` |
+| See which profile this machine uses | `mise config ls`: the list includes `config.home.toml` or `config.work.toml`. Every `mise bootstrap` run also prints `dotfiles profile: <name>` |
+| Preview another profile without switching | `mise bootstrap -E work plan` |
+
+To add something only one profile gets, put it in that profile's file, in the same section
+`config.toml` would use (`[tools]`, `[bootstrap.packages]`, `[dotfiles]`, …), then run
+`mise bootstrap`.
+
+To switch a machine to the other profile, first remove what the old profile's files created,
+then apply and save the new one:
+
+```sh
+mise bootstrap unapply home              # dotfiles, files and services of config.home.toml
+mise bootstrap -E work --save-env
+```
+
+`unapply` doesn't remove packages or repositories; it prints how to clean those up.
+
+Without exactly one profile, `home` or `work`, `mise bootstrap` and `mise bootstrap --update`
+stop before changing anything, with the same message `bootstrap.sh` prints (`--update` pulls
+the repo first). The check is a `pre-packages` hook, so it has limits:
+- `mise bootstrap plan` and `mise bootstrap status` don't run hooks. They still work without a
+  profile and show the base config only.
+- A run that skips packages (for example `--only dotfiles`) skips the check too.
+- It runs first only while packages are the first part the config applies. Parts mise runs
+  earlier (`[bootstrap.accounts]`, `[bootstrap.plugins]`, `[bootstrap.files]` with
+  `phase = "pre-packages"`) would apply before the check.
 
 ## Everyday use
 
