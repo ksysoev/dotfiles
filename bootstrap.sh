@@ -114,11 +114,12 @@ if { : </dev/tty; } 2>/dev/null; then
 else
   mise bootstrap --yes -E "$profile" ${save_env[@]+"${save_env[@]}"} \
     --from "$REPO_URL" --from-dir "$REPO_DIR" --config-dir .config/mise "$@"
-  # The rendered identity has a [user] section only once every work var is set.
-  if [[ "$profile" == work ]] && ! grep -qs '^\[user\]' "$HOME/.config/git-profile/identity"; then
-    log "No terminal to ask for the work git identity. In a terminal, run:"
-    echo "  mise vars prompt && mise bootstrap --only files"
-  fi
+fi
+# The rendered identity has a [user] section only once every work var is set
+# (no terminal, or an empty answer, leaves some unset).
+if [[ "$profile" == work ]] && ! grep -qs '^\[user\]' "$HOME/.config/git-profile/identity"; then
+  log "The work git identity isn't complete, so git can't commit yet. In a terminal, run:"
+  echo "  mise vars prompt && mise bootstrap --only files"
 fi
 
 log "Done. Log out and back in so keyboard and other macOS settings take effect."

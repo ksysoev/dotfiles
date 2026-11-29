@@ -3,7 +3,9 @@
 # as long as ~/.gitconfig doesn't exist.
 #
 # Identity (name, email, signing key, allowed signers) is per profile and comes
-# from ~/.config/git-profile/identity, included at the end of this file.
+# from ~/.config/git-profile/identity, included at the end of this file. It
+# overrides anything set here, so `git config --global user.email ...` has no
+# effect: change the profile's identity instead (README, Git section).
 
 # Never guess an author from the hostname: without the identity file, commits fail.
 [user]
