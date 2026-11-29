@@ -172,16 +172,20 @@ run_at_load = true
 # ---------------------------------------------------------------------------
 # Hooks and the final task (run on every `mise bootstrap`; keep them idempotent)
 # ---------------------------------------------------------------------------
-# Stops a run with no profile selected, or an unknown one, before anything changes:
-# packages are the first part this config applies. mise renders a hook when its
-# phase starts, so `plan` and `status` don't hit this check. bootstrap.sh prints
-# the same message.
+# Stops a run unless exactly one profile, home or work, is selected. mise renders a
+# hook when its phase starts, so this runs before anything changes only while
+# packages are the first part this config applies: adding [bootstrap.accounts],
+# [bootstrap.plugins] or pre-packages [bootstrap.files] would run before it.
+# `plan` and `status` don't render hooks, and runs that skip packages skip it.
+# bootstrap.sh prints the same message.
 [bootstrap.hooks.pre-packages]
 description = "Check that a profile (home or work) is selected"
 run = '''
 {%- set p = mise_env | default(value=[]) -%}
-{%- if not "home" in p and not "work" in p -%}
+{%- if p | length == 0 -%}
 {{ throw(message="No dotfiles profile selected (home or work). Run: mise bootstrap -E home --save-env") }}
+{%- elif p | length != 1 or (p | first != "home" and p | first != "work") -%}
+{{ throw(message="Unknown dotfiles profile '" ~ p | join(sep=",") ~ "' (home or work). Run: mise bootstrap -E home --save-env") }}
 {%- endif -%}
 echo "dotfiles profile: {{ p | join(sep=",") }}"
 '''

@@ -35,8 +35,9 @@ curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh 
 
 Then **log out and back in** so the keyboard and other macOS settings take effect.
 
-To see what would happen first, run the script with `--dry-run`. Running it again later
-without `DOTFILES_PROFILE` reuses the saved profile.
+To see what would happen first, run the script with `--dry-run` (keep `DOTFILES_PROFILE`:
+a dry run saves nothing). After a real run, running it again without `DOTFILES_PROFILE`
+reuses the saved profile.
 
 If a real file is already where a symlink should go (for example a `~/.zshrc` an
 installer created), the hook moves it to `<name>.bak.<timestamp>` before linking.
@@ -74,12 +75,15 @@ mise bootstrap -E work --save-env
 
 `unapply` doesn't remove packages or repositories; it prints how to clean those up.
 
-Without a profile, `mise bootstrap` and `mise bootstrap --update` stop before changing anything,
-with the same message `bootstrap.sh` prints. This check is a `pre-packages` hook, so it has two
-limits:
+Without exactly one profile, `home` or `work`, `mise bootstrap` and `mise bootstrap --update`
+stop before changing anything, with the same message `bootstrap.sh` prints (`--update` pulls
+the repo first). The check is a `pre-packages` hook, so it has limits:
 - `mise bootstrap plan` and `mise bootstrap status` don't run hooks. They still work without a
   profile and show the base config only.
 - A run that skips packages (for example `--only dotfiles`) skips the check too.
+- It runs first only while packages are the first part the config applies. Parts mise runs
+  earlier (`[bootstrap.accounts]`, `[bootstrap.plugins]`, `[bootstrap.files]` with
+  `phase = "pre-packages"`) would apply before the check.
 
 ## Everyday use
 

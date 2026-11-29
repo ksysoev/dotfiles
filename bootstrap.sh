@@ -34,10 +34,11 @@ EOF
   exit 1
 }
 
-# Prints the first environment saved in miserc.local.toml (env = ["home"]), if any.
+# Prints the environment saved in miserc.local.toml (mise writes env = ["home"]), if any.
+# Only the first name is read; the guard hook rejects a list of several.
 saved_profile() {
   [[ -f "$SAVED_ENV_FILE" ]] || return 0
-  sed -n 's/^[[:space:]]*env[[:space:]]*=[[:space:]]*\[[[:space:]]*"\([^"]*\)".*/\1/p' "$SAVED_ENV_FILE" | head -n1
+  sed -n "s/^[[:space:]]*env[[:space:]]*=[[:space:]]*\[[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$SAVED_ENV_FILE" | head -n1
 }
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
