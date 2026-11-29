@@ -37,9 +37,10 @@
 # while it waits on a background job (CI), so idle alone is not "finished".
 #
 # The gate verdict counts as new when its first word changes (its first two
-# for pending: pending ci, review or mergeable); a recorded merge-failed
-# counts as pass, so a failed merge is retried only after the verdict changes.
-# unknown verdicts are ignored.
+# for pending: pending ci, review, mergeable or blocked). A row recorded as
+# merge-failed or unknown whose gate now passes is retried on a timer, not on
+# every poll: once its prs.tsv update is RETRY_SEC (default 600) old.
+# unknown verdicts from gate.sh are ignored.
 #
 # A finished worker whose result.md is gone was sent back by merge.sh to fix
 # its PR: it counts as working again and prints finished for its new result.
@@ -70,6 +71,7 @@ fi
 POLL_SEC="${POLL_SEC:-30}"
 READY_EVERY_SEC="${READY_EVERY_SEC:-300}"
 GATE_EVERY_SEC="${GATE_EVERY_SEC:-60}"
+RETRY_SEC="${RETRY_SEC:-600}"
 STALL_MIN="${STALL_MIN:-20}"
 ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
 TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
@@ -105,7 +107,6 @@ gate_class() {
   local first second
   read -r first second _ <<<"$1"
   case "$first" in
-    merge-failed) echo "pass" ;;
     pending) echo "pending $second" ;;
     *) echo "$first" ;;
   esac
@@ -238,11 +239,21 @@ while true; do
 
   if [ -s "$prs" ] && [ $((now - last_gate_check)) -ge "$GATE_EVERY_SEC" ]; then
     last_gate_check="$now"
-    while IFS=$'\t' read -r issue id pr pstate _ recorded _; do
+    while IFS=$'\t' read -r issue id pr pstate _ recorded updated; do
       case "${pstate:-}" in waiting | held) ;; *) continue ;; esac
       verdict="$("$here/gate.sh" "$repo" "$pr" 2>/dev/null)"
       case "$verdict" in '' | unknown*) continue ;; esac
-      if [ "$(gate_class "$verdict")" != "$(gate_class "$recorded")" ]; then
+      new_class="$(gate_class "$verdict")"
+      old_class="$(gate_class "$recorded")"
+      case "$old_class" in
+        merge-failed | unknown)
+          if [ "$new_class" = "pass" ]; then
+            case "${updated:-}" in '' | *[!0-9]*) updated=0 ;; esac
+            [ $((now - updated)) -ge "$RETRY_SEC" ] || continue
+          fi
+          ;;
+      esac
+      if [ "$new_class" != "$old_class" ]; then
         events+=("gate $issue $id $pr $verdict")
       fi
     done <"$prs"

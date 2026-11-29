@@ -14,8 +14,9 @@
 # Last activity is the mtime of the session transcript, else of the newest
 # file in the notes dir. PR / CI is the newest PR that closes the issue,
 # then its merge state from <state-dir>/prs.tsv (written by merge.sh):
-# waiting for CI, waiting for re-review, waiting for GitHub (mergeability),
-# held: draft, sent back n/2, merge failed, gave up (<kind>) or merged, as in
+# waiting for CI, waiting for review (a required or re-review), waiting for
+# GitHub (mergeability), blocked by GitHub, gate unknown (retried), held:
+# draft, sent back n/2, merge failed, gave up (<kind>) or merged, as in
 # `#23 red · sent back 1/2`. Phase is merged once merge.sh merged it.
 # Blocked on tells a permission prompt from a plain-text question (which the
 # coordinator answers) and a dialog (which needs you), a worker still stuck
@@ -170,8 +171,10 @@ merge_state() {
     else if ($4 == "held") l = "held: " v[1]
     else if ($6 == "merge-failed") l = "merge failed"
     else if (v[1] == "pending" && v[2] == "ci") l = "waiting for CI"
-    else if (v[1] == "pending" && v[2] == "review") l = "waiting for re-review"
+    else if (v[1] == "pending" && v[2] == "review") l = "waiting for review"
     else if (v[1] == "pending" && v[2] == "mergeable") l = "waiting for GitHub"
+    else if (v[1] == "pending" && v[2] == "blocked") l = "blocked by GitHub"
+    else if (v[1] == "unknown") l = "gate unknown"
     else l = "waiting"
     print $4 "\t" l
     exit

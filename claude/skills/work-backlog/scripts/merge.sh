@@ -5,7 +5,7 @@
 # on its verdict, records the outcome in <state-dir>/prs.tsv and prints one
 # line:
 #
-#   merged <issue> <pr> <method> unblocks #a,#b|-
+#   merged <issue> <pr> <method> unblocks #a,#b|-|?
 #                                      gate passed: merged at the gated head
 #                                      commit (squash, else merge, else rebase,
 #                                      as the repo allows), remote branch
@@ -13,13 +13,15 @@
 #                                      issues whose only blocker was <issue>.
 #                                      "(issue still open)" is added when the
 #                                      issue isn't closed MERGE_CLOSE_WAIT_SEC
-#                                      (60 s) later. <method> is - when someone
-#                                      else merged it.
+#                                      (60 s) later. When someone else merged
+#                                      it, <method> is - and unblocks is ?.
 #   merge-failed <issue> <pr> <error>  gh pr merge failed; still waiting
-#   waiting <issue> <pr> <verdict>     pending CI, re-review or mergeability
+#   waiting <issue> <pr> <verdict>     pending CI, review, mergeability or a
+#                                      GitHub block
 #   held <issue> <pr> draft            a draft: waits until marked ready
 #   fix <issue> <pr> <kind> <k>/<max> <file>
-#                                      red, conflict or changes-requested:
+#                                      red, conflict, behind (base branch
+#                                      moved on) or changes-requested:
 #                                      the details for the worker are in
 #                                      <file> (<git-common-dir>/implement-issue/
 #                                      <issue>/merge-fix-<k>.md), and its
@@ -28,7 +30,9 @@
 #   gave-up <issue> <pr> <kind> <summary>
 #                                      still failing after MAX_FIX (2) fixes,
 #                                      or the PR was closed
-#   unknown <issue> <pr> <reason>      a gh call failed; nothing recorded
+#   unknown <issue> <pr> <reason>      a gh call failed; recorded as waiting
+#                                      with verdict "unknown <reason>", so the
+#                                      watcher retries it (attempts kept)
 #
 # prs.tsv, one row per issue, rewritten in place (only this script writes it):
 #
@@ -119,6 +123,11 @@ fix_details() {
         echo "The branch conflicts with $base. Merge origin/$base into the branch (no force-push),"
         echo "resolve the conflicts, run the checks, and push."
         ;;
+      behind)
+        base="${verdict#behind }"
+        echo "The branch is behind $base, which must be up to date to merge. Merge origin/$base"
+        echo "into the branch (no force-push), run the checks, and push."
+        ;;
       changes-requested)
         echo "## Reviews requesting changes"
         echo
@@ -128,8 +137,9 @@ fix_details() {
         echo
         echo "## Inline review comments (newest 20)"
         echo
-        gh api "repos/$repo/pulls/$pr/comments?per_page=100" 2>/dev/null |
-          jq -r 'sort_by(.created_at) | .[-20:][]
+        # --paginate prints one array per page.
+        gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" 2>/dev/null |
+          jq -rs 'add // [] | sort_by(.created_at) | .[-20:][]
             | "- \(.path):\(.line // .original_line // "?"): \(.body | .[0:1000])"' 2>/dev/null
         ;;
     esac
@@ -150,7 +160,9 @@ case "$kind" in
     method="$(jq -r 'if .squashMergeAllowed then "squash" elif .mergeCommitAllowed then "merge"
       elif .rebaseMergeAllowed then "rebase" else empty end' <<<"$allowed" 2>/dev/null)"
     if [ -z "$branch" ] || [ -z "$method" ]; then
-      echo "unknown $issue $pr could not read the PR branch or the repo's merge methods"
+      reason="could not read the PR branch or the repo's merge methods"
+      record waiting "$attempts" "unknown $reason"
+      echo "unknown $issue $pr $reason"
       exit 0
     fi
     # Read before merging: after it, the unblocked issues are no longer blocked.
@@ -166,9 +178,9 @@ case "$kind" in
     echo "merged $issue $pr $method unblocks $unblocks$(wait_closed)"
     ;;
   merged)
-    unblocks="$(unblocked)"
+    # Merged elsewhere: the backlog no longer shows what it blocked.
     record merged "$attempts" merged
-    echo "merged $issue $pr - unblocks $unblocks$(wait_closed)"
+    echo "merged $issue $pr - unblocks ?$(wait_closed)"
     ;;
   pending)
     record waiting "$attempts" "$verdict"
@@ -182,7 +194,7 @@ case "$kind" in
     record gave-up "$attempts" closed
     echo "gave-up $issue $pr closed"
     ;;
-  red | conflict | changes-requested)
+  red | conflict | behind | changes-requested)
     if [ "$attempts" -ge "$MAX_FIX" ]; then
       record gave-up "$attempts" "$verdict"
       summary="${verdict#"$kind"}"
@@ -199,6 +211,9 @@ case "$kind" in
     echo "fix $issue $pr $kind $k/$MAX_FIX $file"
     ;;
   *)
-    echo "unknown $issue $pr ${verdict#unknown }"
+    reason="${verdict#unknown }"
+    reason="${reason:-gate.sh printed nothing}"
+    record waiting "$attempts" "unknown $reason"
+    echo "unknown $issue $pr $reason"
     ;;
 esac
