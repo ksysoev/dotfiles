@@ -1,8 +1,9 @@
 {
-  "theme": "custom:tokyonight-moon",
   "attribution": {
     "commit": "",
     "pr": "",
     "sessionUrl": false
-  }
+  },
+  "model": "opus",
+  "theme": "custom:tokyonight-moon"
 }
