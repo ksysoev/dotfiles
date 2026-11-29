@@ -1,0 +1,5 @@
+# Work profile: loaded on top of config.toml when the machine runs `-E work`
+# (saved in miserc.local.toml by `mise bootstrap -E work --save-env`).
+#
+# Put entries here that only belong on a work Mac, in the same sections
+# config.toml uses ([tools], [bootstrap.packages], [dotfiles], ...).

@@ -4,6 +4,11 @@
 # so `mise use -g` and `mise upgrade` edit these tracked files. Exact tool versions
 # are pinned in mise.lock.
 #
+# Every machine runs under one profile, home or work. Its file (config.home.toml or
+# config.work.toml) is loaded on top of this one. The choice is saved per machine in
+# miserc.local.toml (gitignored):
+#
+#   mise bootstrap -E home --save-env  # pick this machine's profile and apply
 #   mise bootstrap plan              # preview what would change
 #   mise bootstrap                   # apply everything below
 #   mise bootstrap status --missing  # drift check (exit 1 if anything is off)
@@ -167,6 +172,20 @@ run_at_load = true
 # ---------------------------------------------------------------------------
 # Hooks and the final task (run on every `mise bootstrap`; keep them idempotent)
 # ---------------------------------------------------------------------------
+# Stops a run with no profile selected, or an unknown one, before anything changes:
+# packages are the first part this config applies. mise renders a hook when its
+# phase starts, so `plan` and `status` don't hit this check. bootstrap.sh prints
+# the same message.
+[bootstrap.hooks.pre-packages]
+description = "Check that a profile (home or work) is selected"
+run = '''
+{%- set p = mise_env | default(value=[]) -%}
+{%- if not "home" in p and not "work" in p -%}
+{{ throw(message="No dotfiles profile selected (home or work). Run: mise bootstrap -E home --save-env") }}
+{%- endif -%}
+echo "dotfiles profile: {{ p | join(sep=",") }}"
+'''
+
 [bootstrap.hooks.pre-dotfiles]
 description = "Back up real files that would block dotfile symlinks"
 run = "~/Documents/Dev/dotfiles/bootstrap/backup-conflicts.sh"

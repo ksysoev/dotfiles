@@ -1,0 +1,5 @@
+# Home profile: loaded on top of config.toml when the machine runs `-E home`
+# (saved in miserc.local.toml by `mise bootstrap -E home --save-env`).
+#
+# Put entries here that only belong on a personal Mac, in the same sections
+# config.toml uses ([tools], [bootstrap.packages], [dotfiles], ...).
