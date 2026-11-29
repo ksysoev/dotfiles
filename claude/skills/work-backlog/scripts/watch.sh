@@ -38,8 +38,11 @@
 #
 # The gate verdict counts as new when its first word changes (its first two
 # for pending: pending ci, review, mergeable or blocked). A row recorded as
-# merge-failed, queued or unknown whose gate now passes is retried on a timer, not on
-# every poll: once its prs.tsv update is RETRY_SEC (default 600) old.
+# merge-failed or unknown whose gate now passes is retried on a timer, not on
+# every poll: once its prs.tsv update is RETRY_SEC (default 600) old. A row
+# recorded as queued (in a merge queue or auto-merge) is never retried: it
+# gets an event only when the gate says something other than pass or
+# pending (merged, conflict, red, ...).
 # unknown verdicts from gate.sh are ignored.
 #
 # A finished worker whose result.md is gone was sent back by merge.sh to fix
@@ -272,7 +275,10 @@ while true; do
       new_class="$(gate_class "$verdict")"
       old_class="$(gate_class "$recorded")"
       case "$old_class" in
-        merge-failed | queued | unknown)
+        queued)
+          case "$new_class" in pass | pending*) continue ;; esac
+          ;;
+        merge-failed | unknown)
           if [ "$new_class" = "pass" ]; then
             case "${updated:-}" in '' | *[!0-9]*) updated=0 ;; esac
             [ $((now - updated)) -ge "$RETRY_SEC" ] || continue

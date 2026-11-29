@@ -22,7 +22,9 @@
 #   waiting <issue> <pr> queued        gh pr merge succeeded but the PR is not
 #                                      merged yet (merge queue or auto-merge):
 #                                      branch kept, the watcher reports when
-#                                      it merges
+#                                      it merges. A queued PR whose gate passes
+#                                      or is pending stays queued: gh pr merge
+#                                      is not called again
 #   waiting <issue> <pr> <verdict>     pending CI, review, mergeability or a
 #                                      GitHub block
 #   held <issue> <pr> draft            a draft: waits until marked ready
@@ -45,17 +47,20 @@
 #   unknown <issue> <pr> <reason>      a gh call failed; recorded as waiting
 #                                      with verdict "unknown <reason>", so the
 #                                      watcher retries it (attempts kept). Also
-#                                      when prs.tsv stays locked: then nothing
-#                                      is recorded
+#                                      when prs.tsv stays locked before the
+#                                      gate: then nothing is done or recorded
 #
 # prs.tsv, one row per issue, rewritten in place (only this script writes it):
 #
 #   <issue>  <session>  <pr>  <state>  <attempts>  <verdict>  <updated-epoch>
 #
-# state is waiting, held, fixing, merged or gave-up. A run holds the lock
-# <state-dir>/prs.lock (a directory) from reading prs.tsv to writing it; it
-# waits up to LOCK_WAIT_SEC (30 s) for it and takes over a lock older than
-# LOCK_STALE_SEC (120 s). Run it for one PR at a time. Never force-pushes,
+# state is waiting, held, fixing, merged or gave-up. Reading the issue's
+# row and writing it back each hold the lock <state-dir>/prs.lock (a
+# directory holding the owner's pid) briefly, never across gh calls. A run
+# waits up to LOCK_WAIT_SEC (30 s) for it, takes over a lock older than
+# LOCK_STALE_SEC (120 s) whose pid is gone, and removes only its own lock.
+# When the write can't get the lock, the outcome line is still printed and
+# a warning goes to stderr. Run it for one PR at a time. Never force-pushes,
 # never touches local branches, never messages the worker.
 set -uo pipefail
 
@@ -87,34 +92,55 @@ mtime() {
   echo "$t"
 }
 
-waited=0
-until mkdir "$lock" 2>/dev/null; do
-  held_since="$(mtime "$lock")"
-  if [ -n "$held_since" ] && [ $(($(date +%s) - held_since)) -ge "$LOCK_STALE_SEC" ]; then
-    rmdir "$lock" 2>/dev/null
-    continue
-  fi
-  if [ "$waited" -ge "$LOCK_WAIT_SEC" ]; then
-    echo "unknown $issue $pr prs.tsv is locked by another merge.sh ($lock)"
-    exit 0
-  fi
-  sleep 1
-  waited=$((waited + 1))
-done
-trap 'rmdir "$lock" 2>/dev/null' EXIT
+# lock: takes prs.lock, or returns 1 after LOCK_WAIT_SEC.
+lock() {
+  local waited=0 owner since
+  until mkdir "$lock" 2>/dev/null; do
+    owner="$(cat "$lock/pid" 2>/dev/null)"
+    since="$(mtime "$lock")"
+    if [ -n "$since" ] && [ $(($(date +%s) - since)) -ge "$LOCK_STALE_SEC" ] &&
+      ! { [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; }; then
+      rm -rf "$lock"
+      continue
+    fi
+    [ "$waited" -ge "$LOCK_WAIT_SEC" ] && return 1
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "$$" >"$lock/pid"
+}
 
+# unlock: removes prs.lock if this run holds it.
+unlock() {
+  if [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ]; then
+    rm -rf "$lock"
+  fi
+}
+trap unlock EXIT
+
+if ! lock; then
+  echo "unknown $issue $pr prs.tsv is locked by another merge.sh ($lock)"
+  exit 0
+fi
 touch "$prs"
 attempts="$(awk -F'\t' -v n="$issue" '$1 == n {print $5; exit}' "$prs")"
 attempts="${attempts:-0}"
 recorded="$(awk -F'\t' -v n="$issue" '$1 == n {print $6; exit}' "$prs")"
+unlock
 
-# record <state> <attempts> <verdict>: replaces the issue's row in prs.tsv.
+# record <state> <attempts> <verdict>: replaces the issue's row in prs.tsv,
+# keeping the other rows as they are now.
 record() {
   local tmp
+  if ! lock; then
+    echo "prs.tsv is locked: #$issue not recorded as $1 ($3)" >&2
+    return 1
+  fi
   tmp="$(mktemp "$state/prs.XXXXXX")"
   awk -F'\t' -v n="$issue" '$1 != n' "$prs" >"$tmp"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$issue" "$id" "$pr" "$1" "$2" "$3" "$(date +%s)" >>"$tmp"
   mv "$tmp" "$prs"
+  unlock
 }
 
 # unblocked: "#a,#b" for the blocked issues whose only blocker is <issue>,
@@ -180,15 +206,22 @@ fix_details() {
       changes-requested)
         echo "## Reviews requesting changes"
         echo
-        gh pr view "$pr" -R "$repo" --json reviews 2>/dev/null |
-          jq -r '.reviews[]? | select(.state == "CHANGES_REQUESTED")
-            | "- \(.author.login // "?") (\(.submittedAt)): \(.body | .[0:2000])"' 2>/dev/null
+        view="$(gh pr view "$pr" -R "$repo" --json reviews,commits,headRefOid 2>/dev/null)"
+        # Only a reviewer whose latest review (more than a comment) requests changes.
+        jq -r '[.reviews[]? | select(.state != "COMMENTED" and .state != "PENDING")]
+          | group_by(.author.login // "?") | map(max_by(.submittedAt)) | .[]
+          | select(.state == "CHANGES_REQUESTED")
+          | "- \(.author.login // "?") (\(.submittedAt)): \(.body | .[0:2000])"' <<<"$view" 2>/dev/null
+        head_date="$(jq -r '. as $p | ([.commits[]? | select(.oid == $p.headRefOid)] + [.commits[-1]?])[0].committedDate // ""' \
+          <<<"$view" 2>/dev/null)"
         echo
-        echo "## Inline review comments (newest 20)"
+        echo "## Inline review comments (since the head commit, else the newest 20)"
         echo
-        # --paginate prints one array per page.
+        # --paginate prints one array per page. ISO dates in UTC compare as text.
         gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" 2>/dev/null |
-          jq -rs 'add // [] | sort_by(.created_at) | .[-20:][]
+          jq -rs --arg since "$head_date" 'add // [] | sort_by(.created_at)
+            | [.[] | select(.created_at > $since)] as $new
+            | (if ($new | length) > 0 then $new else . end) | .[-20:][]
             | "- \(.path):\(.line // .original_line // "?"): \(.body | .[0:1000])"' 2>/dev/null
         ;;
     esac
@@ -199,6 +232,13 @@ fix_details() {
 
 verdict="$("$here/gate.sh" "$repo" "$pr")"
 kind="${verdict%% *}"
+
+# Already in a merge queue (or auto-merge): don't ask to merge again.
+if [ "$recorded" = "queued" ] && { [ "$kind" = "pass" ] || [ "$kind" = "pending" ]; }; then
+  record waiting "$attempts" queued
+  echo "waiting $issue $pr queued"
+  exit 0
+fi
 
 case "$kind" in
   pass)

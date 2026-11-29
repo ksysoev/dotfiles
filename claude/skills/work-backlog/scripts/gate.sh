@@ -6,17 +6,21 @@
 #   merged | closed                    the PR is no longer open
 #   draft                              a draft: not merged, not sent back
 #   conflict <base>                    it conflicts with its base branch
-#   changes-requested                  a "changes requested" review newer than
-#                                      (or as new as) the head commit; without
-#                                      a reviewDecision (no review rules), a
+#   changes-requested                  changes are requested (reviewDecision,
+#                                      or without one (no review rules) a
 #                                      reviewer whose latest non-comment review
-#                                      requests changes counts
+#                                      requests changes), and the newest of the
+#                                      reviewers' latest reviews that request
+#                                      changes is newer than (or as new as) the
+#                                      head commit
 #   red <check>,<check>                a counted check failed
 #   pending ci <check>,<check>         a counted check has not finished, or
 #   pending ci none-yet                the PR has no checks yet while its base
 #                                      branch's head commit has some (CI hasn't
-#                                      started), or neither has any and the
-#                                      head commit (or the PR's last update,
+#                                      started; for at most NONE_YET_MAX_SEC,
+#                                      900 s, after it is treated as a repo
+#                                      with no PR CI), or neither has any and
+#                                      the head commit (or the PR's last update,
 #                                      whichever is later: a push) is younger
 #                                      than NO_CHECKS_GRACE_SEC (120 s)
 #   behind <base>                      the base branch requires it to be up to
@@ -42,6 +46,7 @@ repo="${1:?usage: gate.sh <owner/repo> <pr>}"
 pr="${2:?missing pr number}"
 
 NO_CHECKS_GRACE_SEC="${NO_CHECKS_GRACE_SEC:-120}"
+NONE_YET_MAX_SEC="${NONE_YET_MAX_SEC:-900}"
 
 err="$(mktemp)"
 view="$(gh pr view "$pr" -R "$repo" --json number,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefOid,headRefName,baseRefName,statusCheckRollup,reviews,commits,updatedAt 2>"$err")"
@@ -73,18 +78,21 @@ if [ "$required" = "null" ] && jq -e '(.statusCheckRollup // []) | length == 0' 
   base="$(jq -r .baseRefName <<<"$view")"
   runs="$(gh api "repos/$repo/commits/$base/check-runs?per_page=1" -q .total_count 2>"$err")"
   statuses="$(gh api "repos/$repo/commits/$base/status" -q .total_count 2>>"$err")"
-  case "$runs$statuses" in
-    '' | *[!0-9]*)
-      echo "unknown base branch checks: $(grep . "$err" | tail -n1)"
-      rm -f "$err"
-      exit 0
-      ;;
-  esac
+  for count in "$runs" "$statuses"; do
+    case "$count" in
+      '' | *[!0-9]*)
+        echo "unknown base branch checks: $(grep . "$err" | tail -n1)"
+        rm -f "$err"
+        exit 0
+        ;;
+    esac
+  done
   [ $((runs + statuses)) -gt 0 ] && base_checks=true
 fi
 rm -f "$err"
 
-jq -r --argjson req "$required" --argjson base_checks "$base_checks" --argjson now "$(date +%s)" --argjson grace "$NO_CHECKS_GRACE_SEC" '
+jq -r --argjson req "$required" --argjson base_checks "$base_checks" --argjson now "$(date +%s)" --argjson grace "$NO_CHECKS_GRACE_SEC" \
+  --argjson none_yet_max "$NONE_YET_MAX_SEC" '
   def epoch: try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch 0;
   . as $pr
   | ([.commits[]? | select(.oid == $pr.headRefOid)] + [.commits[-1]?])[0].committedDate as $head_date
@@ -105,13 +113,13 @@ jq -r --argjson req "$required" --argjson base_checks "$base_checks" --argjson n
         elif (.conclusion // .state // "SUCCESS" | ascii_upcase) | IN("SUCCESS", "NEUTRAL", "SKIPPED") then "pass"
         else "fail" end)}]
     end) as $checks
-  | ([.reviews[]? | select(.state == "CHANGES_REQUESTED") | .submittedAt | epoch] | max) as $cr_at
-  # Without review rules there is no reviewDecision: use each reviewer'"'"'s latest
-  # review that is more than a comment.
+  # Each reviewer'"'"'s latest review that is more than a comment.
+  | ([.reviews[]? | select(.state != "COMMENTED" and .state != "PENDING")]
+    | group_by(.author.login // "?") | map(max_by(.submittedAt | epoch))) as $latest
+  | ([$latest[] | select(.state == "CHANGES_REQUESTED") | .submittedAt | epoch] | max) as $cr_at
+  # Without review rules there is no reviewDecision: the latest reviews decide.
   | (if (.reviewDecision // "") != "" then .reviewDecision == "CHANGES_REQUESTED"
-    else [.reviews[]? | select(.state != "COMMENTED" and .state != "PENDING")]
-      | group_by(.author.login // "?") | any(.[]; max_by(.submittedAt).state == "CHANGES_REQUESTED")
-    end) as $changes
+    else $cr_at != null end) as $changes
   | def names(k): [$checks[] | select(.kind == k) | .name] | unique | join(",");
   if .state == "MERGED" then "merged"
   elif .state == "CLOSED" then "closed"
@@ -120,7 +128,8 @@ jq -r --argjson req "$required" --argjson base_checks "$base_checks" --argjson n
   elif $changes and ($cr_at // 0) >= $head_at then "changes-requested"
   elif any($checks[]; .kind == "fail") then "red \(names("fail"))"
   elif any($checks[]; .kind == "pending") then "pending ci \(names("pending"))"
-  elif ($checks | length) == 0 and ($base_checks or ($now - $pushed_at) < $grace) then "pending ci none-yet"
+  elif ($checks | length) == 0 and (($base_checks and ($now - $pushed_at) < $none_yet_max)
+    or ($now - $pushed_at) < $grace) then "pending ci none-yet"
   elif .mergeStateStatus == "BEHIND" then "behind \(.baseRefName)"
   elif $changes or .reviewDecision == "REVIEW_REQUIRED" then "pending review"
   elif .mergeable != "MERGEABLE" then "pending mergeable"
