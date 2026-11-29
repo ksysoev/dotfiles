@@ -9,21 +9,24 @@
 #                                      the session is waiting for input; kind is
 #                                      permission (a permission prompt, sandbox or
 #                                      worker request, goal proposal), question (it
-#                                      asked in plain text and ended its turn:
-#                                      blocked with no waitingFor, or done with a
-#                                      last message starting with QUESTION:) or
-#                                      dialog (it used the question dialog)
+#                                      asked in plain text and ended its turn: its
+#                                      last message has a line starting with
+#                                      QUESTION:, blocked with no waitingFor or
+#                                      done) or dialog (it used the question dialog)
 #   still-blocked <issue> <session>    still blocked ANSWER_WAIT_MIN minutes
 #                                      (default 10) after an answer was recorded
 #                                      in answers.tsv for this block
-#
-# A new block after an answer prints needs-input again: when the kind changes,
-# or when the transcript has an assistant entry newer than the answer (the
-# worker took the answer and stopped again).
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
 #   tick                               update-every minutes (default 10) passed with no other event
+#
+# A new block prints needs-input again: when the kind changes, or when the
+# transcript has an assistant entry from after the answer (the worker took
+# the answer and stopped again) or, with no answer, from after the block
+# started (a prompt approved in `claude attach`, then another one).
+# Blocked with no waitingFor and no QUESTION: line is a turn that ended
+# normally: it counts as idle, like done.
 #
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
 # which implement-issue writes as its very last step. A session can look idle
@@ -67,7 +70,8 @@ projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 touch "$sessions" "$handled"
 
 # last_assistant <sessionId>: "<epoch>\t<q>" for the transcript's last
-# assistant entry, where q is 1 when its text starts with QUESTION:.
+# assistant entry, where q is 1 when a line of its text starts with QUESTION:
+# (after spaces, #, * or _).
 last_assistant() {
   local f
   for f in "$projects"/*/"$1".jsonl; do
@@ -76,7 +80,7 @@ last_assistant() {
     tail -n 200 "$f" | jq -c 'select(.type == "assistant" and .isSidechain != true)
       | [(try (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) catch ""),
         ([.message.content[]? | select(.type == "text") | .text] | join("\n")
-          | if test("^\\s*[*_]*QUESTION:") then 1 else 0 end)]' 2>/dev/null |
+          | if test("(^|\\n)[ \\t#*_]*QUESTION:") then 1 else 0 end)]' 2>/dev/null |
       tail -n 1 | jq -r '"\(.[0])\t\(.[1])"' 2>/dev/null
     return
   done
@@ -116,14 +120,12 @@ while true; do
         blocked)
           case "$waiting" in
             "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
-            "") kind="question" ;;
+            "") cur="done" ;;
             *) kind="dialog" ;;
           esac
           ;;
-        done)
-          [ "${last#*$'\t'}" = "1" ] && kind="question"
-          ;;
       esac
+      [ "$cur" = "done" ] && [ "${last#*$'\t'}" = "1" ] && kind="question"
       [ -n "$kind" ] && cur="blocked"
       case "$cur" in
         blocked)
@@ -137,7 +139,14 @@ while true; do
               at="${last%%$'\t'*}"
               fresh=0
               [ "$kind" != "$old" ] && fresh=1
-              if [ -n "$answered" ] && [ -n "$at" ] && [ "$at" -gt "$answered" ]; then fresh=1; fi
+              # Stamps are whole seconds, and the answer is recorded before it is sent.
+              if [ -n "$at" ]; then
+                if [ -n "$answered" ]; then
+                  [ "$at" -ge "$answered" ] && fresh=1
+                else
+                  [ "$at" -gt "$since" ] && fresh=1
+                fi
+              fi
               if [ "$fresh" -eq 1 ]; then
                 events+=("needs-input $issue $id $kind")
                 new="needs-input:$kind" since="$now"

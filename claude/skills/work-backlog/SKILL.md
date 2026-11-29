@@ -40,9 +40,9 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 | Script | Does |
 |---|---|
 | `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent) or `skipped` (a label like `question` or `wontfix`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
-| `launch.sh <state> <repo> <issue> [rounds] [permission-mode]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, in the given permission mode (default `auto`), and records it in `sessions.tsv`. Prints the session id. Rounds may be `""`. The worker is told to ask questions in plain text, in a last message starting with `QUESTION:`, and end its turn, never with the question dialog, so you can answer it with a message. |
-| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block after an answer), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
-| `pending.sh <id>` | What a blocked worker waits for: `kind: question\|dialog\|permission\|none\|unknown`, then up to 40 lines of text: the question (last message of the transcript; a long one keeps its start and end), or the prompt on its screen. A worker that ended its turn with a `QUESTION:` message counts as a question even when `claude agents` shows it as done. |
+| `launch.sh <state> <repo> <issue> [rounds] [permission-mode]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, in the given permission mode (default `auto`), and records it in `sessions.tsv`. Prints the session id. Rounds may be `""`. The worker is told to ask questions in plain text, in a last message with a line starting with `QUESTION:`, and end its turn, never with the question dialog, so you can answer it with a message. |
+| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
+| `pending.sh <id>` | What a blocked worker waits for: `kind: question\|dialog\|permission\|none\|unknown`, then up to 40 lines of text: the question (last message of the transcript; a long one keeps its start and end), or the prompt on its screen. A worker that ended its turn (`claude agents` shows blocked with no `waitingFor`, or done) counts as a question only when its last message has a `QUESTION:` line; otherwise its turn just ended and it is idle. |
 | `answer.sh <state> <n> <id> coordinator\|user` | Records in `answers.tsv` that an answer to the question on stdin was sent to the worker, by you or relayed from the user. Run it after every answer you send, with the question in a quoted heredoc (see **Answering a question**). |
 | `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI, blocked on), then a `queue:` line (ready, blocked, waiting for merge). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
 
@@ -132,21 +132,23 @@ Run exactly one watcher at a time.
 in the worker's notes, `gh issue view <n> --json title,body,comments,milestone` (the
 milestone description too), and the code the question names (read it in the worker's
 worktree, `.claude/worktrees/issue-<n>`). Then:
-- **The context settles it clearly**: `SendMessage` to the worker (session
-  `<repo-name>-<n>`, as `ListAgents` shows it) with the answer and one line of why.
-  Record it, with the question in a quoted heredoc so its text is never run by the
-  shell:
+- **The context settles it clearly**: first record the answer, **before** sending it
+  (the watcher compares the worker's next steps with this time). Pass the question in
+  a quoted heredoc so its text is never run by the shell, with an end marker that
+  doesn't occur in the question (pick a random suffix and check):
   ```
-  answer.sh "$STATE" <n> <id> coordinator <<'EOF'
+  answer.sh "$STATE" <n> <id> coordinator <<'Q_END_7f3a'
   <the question>
-  EOF
+  Q_END_7f3a
   ```
-  Then log `answered #n: Q: … A: … why: …`, and tell the user `#n asked "…" → answered: …`.
+  Then `SendMessage` to the worker (session `<repo-name>-<n>`, as `ListAgents` shows
+  it) with the answer and one line of why. Log `answered #n: Q: … A: … why: …`, and
+  tell the user `#n asked "…" → answered: …`.
 - **A real product or design decision that nothing settles**: one `AskUserQuestion`,
   with the recommended option first, labelled `(Recommended)`. The question must stand
-  on its own: the issue number and what the worker is doing. Relay the chosen answer
-  with `SendMessage`, record it the same way with `user` instead of `coordinator`, and
-  log it.
+  on its own: the issue number and what the worker is doing. Record the chosen answer
+  the same way, with `user` instead of `coordinator`, then relay it with `SendMessage`,
+  and log it.
 - When in doubt between the two, ask the user. Never guess an answer that changes
   what users see or do.
 - Messages only get through when you and the worker can exchange them: a worker in

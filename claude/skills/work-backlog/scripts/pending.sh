@@ -9,11 +9,11 @@
 #
 # kind comes from `claude agents --json --all`: a blocked session waiting on
 # a "permission prompt", "sandbox request", "worker request" or "goal
-# proposal" is permission, one with no waitingFor ended its turn with a
-# plain-text question, any other waitingFor is a dialog (the question tool).
-# A done session whose last message starts with QUESTION: is a question too.
-# Any other session is none, one that can't be found (or a failing claude)
-# is unknown.
+# proposal" is permission, any other waitingFor is a dialog (the question
+# tool). A blocked session with no waitingFor, or a done one, is a question
+# when its last message has a line starting with QUESTION: (after spaces,
+# #, * or _); without it the turn just ended. Any other session is none, one
+# that can't be found (or a failing claude) is unknown.
 #
 # For a question, the text is the last assistant text block of the session
 # transcript (${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<sessionId>.jsonl);
@@ -46,12 +46,13 @@ if [ "$cur" != "unknown" ] && [ -n "$sid" ]; then
   done
 fi
 
-# asked_in_text: the transcript's last assistant entry starts with QUESTION:.
+# asked_in_text: a line of the transcript's last assistant entry starts with
+# QUESTION:.
 asked_in_text() {
   [ -n "$transcript" ] || return 1
   [ "$(jq -c 'select(.type == "assistant" and .isSidechain != true)
     | [.message.content[]? | select(.type == "text") | .text] | join("\n")
-    | test("^\\s*[*_]*QUESTION:")' "$transcript" 2>/dev/null | tail -n 1)" = "true" ]
+    | test("(^|\\n)[ \\t#*_]*QUESTION:")' "$transcript" 2>/dev/null | tail -n 1)" = "true" ]
 }
 
 case "$cur" in
@@ -59,7 +60,7 @@ case "$cur" in
   blocked)
     case "$waiting" in
       "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
-      "") kind="question" ;;
+      "") if asked_in_text; then kind="question"; else kind="none"; fi ;;
       *) kind="dialog" ;;
     esac
     ;;
@@ -88,11 +89,14 @@ last_text() {
 }
 
 # screen <id>: the tail of `claude logs`, a terminal redraw stream, as text.
-# Cursor moves become line breaks; other escape sequences, \r, runs of
-# spaces, blank lines, box-drawing-only lines and box edges are dropped.
+# Cursor moves down or to a position become line breaks, cursor moves forward
+# or to a column become spaces; other escape sequences, \r, runs of spaces, blank lines,
+# box-drawing-only lines, box edges and spinner-glyph lines are dropped.
 screen() {
   claude logs "$1" 2>/dev/null | perl -CSD -pe '
     s/\e\][^\a\e]*(?:\a|\e\\)//g;
+    s/\e\[([0-9]*)C/" " x ($1 eq "" ? 1 : $1)/ge;
+    s/\e\[[0-9]*G/ /g;
     s/\e\[[0-9]*[BE]/\n/g;
     s/\e\[[0-9]*(?:;[0-9]*)?H/\n/g;
     s/\e\[[0-?]*[ -\/]*[@-~]//g;
@@ -103,6 +107,7 @@ screen() {
     s/[ \t]+/ /g;
     s/^[ \x{2500}-\x{259F}]+|[ \x{2500}-\x{259F}]+$//g;
     next if /^[\s\x{2500}-\x{259F}]*$/;
+    next if /^[^\p{L}\p{N}]{1,2}$/;
     print;
   ' | tail -n "$max"
 }

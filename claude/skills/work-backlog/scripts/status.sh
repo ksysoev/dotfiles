@@ -226,15 +226,15 @@ while IFS=$'\t' read -r issue id reported _; do
     blocked="?"
   elif [ "${reported%%:*}" = "still-blocked" ] && { [ "$cur" = "blocked" ] || [ "$cur" = "done" ]; }; then
     blocked="still blocked after answer: claude attach $id"
-  elif [ "$cur" = "blocked" ]; then
+  elif [ "$cur" = "blocked" ] && [ -n "$waiting" ]; then
     case "$waiting" in
       "permission prompt" | "sandbox request" | "worker request" | "goal proposal")
         blocked="permission prompt: claude attach $id"
         ;;
-      "") blocked="question: coordinator is answering" ;;
       *) blocked="needs you: claude attach $id" ;;
     esac
-  elif [ "$cur" = "done" ] && [ "$reported" = "needs-input:question" ]; then
+  elif { [ "$cur" = "blocked" ] || [ "$cur" = "done" ]; } && [ "$reported" = "needs-input:question" ]; then
+    # A QUESTION: message (watch.sh); without it, blocked with no waitingFor is idle.
     blocked="question: coordinator is answering"
   elif [ "$reported" = "ended" ] || [ "$cur" = "failed" ] || [ "$cur" = "stopped" ] || [ "$cur" = "gone" ]; then
     blocked="ended ($cur) with no result: claude attach $id"
