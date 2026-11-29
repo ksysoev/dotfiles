@@ -114,7 +114,8 @@ if { : </dev/tty; } 2>/dev/null; then
 else
   mise bootstrap --yes -E "$profile" ${save_env[@]+"${save_env[@]}"} \
     --from "$REPO_URL" --from-dir "$REPO_DIR" --config-dir .config/mise "$@"
-  if [[ "$profile" == work && -z "$(mise -E work vars work_git_email 2>/dev/null)" ]]; then
+  # The rendered identity has a [user] section only once every work var is set.
+  if [[ "$profile" == work ]] && ! grep -qs '^\[user\]' "$HOME/.config/git-profile/identity"; then
     log "No terminal to ask for the work git identity. In a terminal, run:"
     echo "  mise vars prompt && mise bootstrap --only files"
   fi

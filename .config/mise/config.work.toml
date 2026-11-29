@@ -29,20 +29,27 @@ default = ""
 
 [bootstrap.files."~/.config/git-profile/identity"]
 template = true
-content = """
+# A literal string, so the backslashes reach Tera. Values are quoted, with \
+# and " escaped, as git config syntax needs.
+content = '''
 # Work profile git identity, rendered by mise bootstrap from [vars] in
 # config.work.toml. Edit the vars, not this file.
 {% if vars.work_git_name and vars.work_git_email and vars.work_git_signingkey -%}
 [user]
-	name = {{ vars.work_git_name }}
-	email = {{ vars.work_git_email }}
-	signingkey = {{ vars.work_git_signingkey }}
+	name = "{{ vars.work_git_name | replace(from="\\", to="\\\\") | replace(from='"', to='\\"') }}"
+	email = "{{ vars.work_git_email | replace(from="\\", to="\\\\") | replace(from='"', to='\\"') }}"
+	signingkey = "{{ vars.work_git_signingkey | replace(from="\\", to="\\\\") | replace(from='"', to='\\"') }}"
 [gpg "ssh"]
 	allowedSignersFile = ~/.config/git-profile/allowed_signers
 {% else -%}
-# Not set yet: run `mise vars prompt`, then `mise bootstrap --only files`.
+# Not set yet, so git can't commit. Answer the missing ones with
+# `mise vars prompt`, or set them as below, then run `mise bootstrap --only files`:
+{% for name in ["work_git_name", "work_git_email", "work_git_signingkey"] -%}
+{% if not vars[name] %}#   mise vars {{ name }}=...
 {% endif -%}
-"""
+{% endfor -%}
+{% endif -%}
+'''
 
 [bootstrap.files."~/.config/git-profile/allowed_signers"]
 template = true

@@ -171,15 +171,17 @@ repo, so nothing a profile writes there shows up in `git status`:
 
 `config` sets `user.useConfigOnly` and no signing key. A machine without an identity (no file, or
 work values not given yet) can't commit at all, rather than commit or sign as the wrong person.
-`git config --show-origin --get user.email` shows which file the email comes from. A pulled
-change to identity applies on the next `mise bootstrap` (`mise bootstrap --update` pulls and
-applies in one go).
+`git config --show-origin --get user.email` shows which file the email comes from.
+`~/.config/git` follows the checkout, so update an existing machine with `mise bootstrap --update`
+(pull and apply in one go): after a plain `git pull` of a change like this one, git has no
+identity until the next `mise bootstrap`.
 
 On a work machine, `mise bootstrap --prompt-vars` asks once for the work name, email and SSH
 signing public key (the line from `~/.ssh/<key>.pub`). `bootstrap.sh` passes the flag whenever it
 has a terminal, `curl | bash` included. mise saves the answers in `$MISE_STATE_DIR/vars.toml`
-(normally `~/.local/state/mise/`), never in this repo, and doesn't ask again. If bootstrap ran
-without a terminal, or to set them later:
+(normally `~/.local/state/mise/`), never in this repo, and doesn't ask again. An empty answer
+isn't saved. Until all three have a value, the identity file lists the missing ones instead. If bootstrap
+ran without a terminal, or to set them later:
 
 ```sh
 mise vars prompt                                  # ask for the ones not answered yet
