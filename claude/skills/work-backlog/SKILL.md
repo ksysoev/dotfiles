@@ -128,9 +128,9 @@ Run exactly one watcher at a time.
 | Event | What to do |
 |---|---|
 | `finished <n> <id> status: pr-open <url> ...` | Log it. Tell the user in one line: `#n → <url> (ci=…)`. With `--no-merge`: check the PR exists (`gh pr view <url> --json state,headRefName`), then `claude rm <id>` (it removes the worktree; the branch is pushed). Otherwise run `merge.sh "$STATE" <repo> "<milestone>" <n> <id> <pr-number>` and handle its line, below. |
-| merge.sh: `merged <n> <pr> … unblocks …` | `claude rm <id>`. Tell the user `#n merged → unblocks #a, #b` (`unblocks nothing` for `-`; for `?`, take what it unblocked from the next `ready` event). Restart the watcher: its first poll re-checks the backlog. |
+| merge.sh: `merged <n> <pr> … unblocks …` | `claude rm <id>`. Tell the user `#n merged → unblocks #a, #b` (`unblocks nothing` for `-`; for `?`, take what it unblocked from the next `ready` event). A trailing `(issue still open)` means the PR didn't close the issue: say so, the issues it blocks stay blocked until the user closes it. Restart the watcher: its first poll re-checks the backlog. |
 | merge.sh: `waiting` / `held` | Nothing to the worker. The status table shows it, and the watcher reports a `gate` event when it changes. |
-| merge.sh: `fix <n> <pr> <kind> <k>/2 <file>` | `SendMessage` to the worker: "PR <url> failed the merge gate (<kind>, attempt k/2; for `behind`: the base branch moved on, no attempt used). Details: <file>. Fix it, push (no force-push), wait for CI, then write result.md again as your last step." Same delivery rules as an answer. Log it, tell the user one line. |
+| merge.sh: `fix <n> <pr> <kind> <k>/2 <file>` | `SendMessage` to the worker (`<url>` is `https://github.com/<repo>/pull/<pr>`): "PR <url> failed the merge gate (<kind>, attempt k/2; for `behind`: the base branch moved on, no attempt used). Details: <file>. Fix it, push (no force-push), wait for CI, then write result.md again as your last step." Same delivery rules as an answer. Log it, tell the user one line. |
 | merge.sh: `gave-up <n> <pr> <kind> <summary>` | Tell the user the PR and the reason, send a `PushNotification`, add `<n>` to `handled.txt`. Keep the session and the worktree. |
 | merge.sh: `merge-failed` / `unknown` | Tell the user the line and leave the PR open (`unknown … prs.tsv is locked`: another `merge.sh` still runs; run it again after). The watcher tries again when the verdict changes, or every 10 minutes while the gate passes. |
 | `gate <n> <id> <pr> <verdict>` | Run `merge.sh` for that PR and handle its line. Several in one batch: one after the other, never in parallel. |
@@ -178,14 +178,16 @@ status from `status.sh` only, never from logs.
 
 After handling the events, decide whether to keep going:
 - **Keep looping** while any session is active, or any issue is `ready`, or any PR
-  of this run is waiting or sent back (`prs.tsv`), or any `blocked` issue waits only
+  of this run is waiting, held or sent back (`prs.tsv`), or any `blocked` issue waits only
   on issues that have an open PR from this run. Merging those PRs is what unblocks
   the next wave. The watcher re-checks the backlog every 5 minutes, so newly
   unblocked issues show up as `ready` on their own.
 - When the only thing left needs the user, say so once, with the PRs and what each
   one unblocks: with `--no-merge`, the PRs to merge; otherwise, PRs waiting for a
   review (`waiting for review`) or blocked by GitHub, held and given-up PRs that
-  blocked issues wait on. Don't repeat it on every event.
+  blocked issues wait on. Don't repeat it on every event. Keep watching: a PR the
+  user approves or marks ready is still merged. If the user stops the run, the PRs
+  still waiting stay open for them.
 - **Stop** when no session is active, nothing is `ready`, and nothing blocked can
   ever unblock from this run (its blockers failed, are excluded, or are outside the
   queue and not moving). Then go to Finish.
