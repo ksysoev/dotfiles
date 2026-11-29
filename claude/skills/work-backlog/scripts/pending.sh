@@ -8,13 +8,16 @@
 #   <text, at most 40 lines>
 #
 # kind comes from `claude agents --json --all`: a blocked session waiting on
-# a "permission prompt" is permission, one with no waitingFor ended its turn
-# with a plain-text question, any other waitingFor is a dialog (the question
-# tool). A session that isn't blocked is none, one that can't be found (or a
-# failing claude) is unknown.
+# a "permission prompt", "sandbox request", "worker request" or "goal
+# proposal" is permission, one with no waitingFor ended its turn with a
+# plain-text question, any other waitingFor is a dialog (the question tool).
+# A done session whose last message starts with QUESTION: is a question too.
+# Any other session is none, one that can't be found (or a failing claude)
+# is unknown.
 #
 # For a question, the text is the last assistant text block of the session
-# transcript (${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<sessionId>.jsonl).
+# transcript (${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<sessionId>.jsonl);
+# a longer one keeps its first 5 and last 34 lines, where the ask usually is.
 # For a dialog or permission prompt, which aren't in the transcript yet, or
 # when the transcript has no text, it is the tail of `claude logs <id>` with
 # the terminal escape sequences stripped.
@@ -29,23 +32,59 @@ if ! jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1; then
   echo "kind: unknown"
   exit 0
 fi
-row="$(jq -r --arg id "$id" '
-  [.[] | select(.id == $id)][0]
-  | if . == null then "unknown\t"
-    elif .state != "blocked" then "none\t\(.sessionId // "")"
-    elif .waitingFor == "permission prompt" then "permission\t\(.sessionId // "")"
-    elif (.waitingFor // "") == "" then "question\t\(.sessionId // "")"
-    else "dialog\t\(.sessionId // "")" end' <<<"$agents")"
-kind="${row%%$'\t'*}"
-sid="${row#*$'\t'}"
+row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
+  | if . == null then "unknown" else "\(.state // "")\t\(.waitingFor // "")\t\(.sessionId // "")" end' <<<"$agents")"
+cur="${row%%$'\t'*}"
+sid="${row##*$'\t'}"
+waiting="${row#*$'\t'}"
+waiting="${waiting%$'\t'*}"
+
+transcript=""
+if [ "$cur" != "unknown" ] && [ -n "$sid" ]; then
+  for f in "$projects"/*/"$sid".jsonl; do
+    [ -f "$f" ] && transcript="$f" && break
+  done
+fi
+
+# asked_in_text: the transcript's last assistant entry starts with QUESTION:.
+asked_in_text() {
+  [ -n "$transcript" ] || return 1
+  [ "$(jq -c 'select(.type == "assistant" and .isSidechain != true)
+    | [.message.content[]? | select(.type == "text") | .text] | join("\n")
+    | test("^\\s*[*_]*QUESTION:")' "$transcript" 2>/dev/null | tail -n 1)" = "true" ]
+}
+
+case "$cur" in
+  unknown) kind="unknown" ;;
+  blocked)
+    case "$waiting" in
+      "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
+      "") kind="question" ;;
+      *) kind="dialog" ;;
+    esac
+    ;;
+  done) if asked_in_text; then kind="question"; else kind="none"; fi ;;
+  *) kind="none" ;;
+esac
 
 echo "kind: $kind"
 case "$kind" in none | unknown) exit 0 ;; esac
 
-# last_text <transcript>: the last assistant text block, at most $max lines.
+# last_text <transcript>: the last assistant text block. Past $max lines it
+# keeps the first 5, a "…" line and the last $max - 6.
 last_text() {
-  jq -c 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' \
-    "$1" 2>/dev/null | tail -n 1 | jq -r '.' 2>/dev/null | head -n "$max"
+  local t n
+  t="$(jq -c 'select(.type == "assistant" and .isSidechain != true)
+    | .message.content[]? | select(.type == "text") | .text' "$1" 2>/dev/null |
+    tail -n 1 | jq -r '.' 2>/dev/null)"
+  n="$(printf '%s\n' "$t" | wc -l)"
+  if [ "$n" -le "$max" ]; then
+    printf '%s\n' "$t"
+  else
+    printf '%s\n' "$t" | head -n 5
+    echo "…"
+    printf '%s\n' "$t" | tail -n $((max - 6))
+  fi
 }
 
 # screen <id>: the tail of `claude logs`, a terminal redraw stream, as text.
@@ -69,13 +108,7 @@ screen() {
 }
 
 text=""
-if [ "$kind" = "question" ] && [ -n "$sid" ]; then
-  for f in "$projects"/*/"$sid".jsonl; do
-    [ -f "$f" ] || continue
-    text="$(last_text "$f")"
-    break
-  done
-fi
+[ "$kind" = "question" ] && [ -n "$transcript" ] && text="$(last_text "$transcript")"
 [ -z "$text" ] && text="$(screen "$id")"
 
 echo

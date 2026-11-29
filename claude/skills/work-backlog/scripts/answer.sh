@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# answer.sh <state-dir> <issue> <session> <coordinator|user> <question...>
+# answer.sh <state-dir> <issue> <session> <coordinator|user> <<'EOF'
+# <question>
+# EOF
 #
 # Records that an answer to a worker's question was sent, by the coordinator
 # or relayed from the user: appends one row to <state-dir>/answers.tsv,
 #
 #   <issue>  <session>  <epoch>  <by>  <question>
 #
-# with the question on one line (newlines and tabs become spaces), trimmed
+# The question is read from stdin, so its text never passes through the
+# shell. It is stored on one line (newlines and tabs become spaces), trimmed
 # and cut to 300 characters. watch.sh and status.sh read it. Prints nothing.
 set -uo pipefail
 
-state="${1:?usage: answer.sh <state-dir> <issue> <session> <coordinator|user> <question...>}"
+state="${1:?usage: answer.sh <state-dir> <issue> <session> <coordinator|user> <question on stdin>}"
 issue="${2:?missing issue number}"
 id="${3:?missing session id}"
 by="${4:?missing who answered (coordinator or user)}"
-shift 4
 case "$by" in
   coordinator | user) ;;
   *)
@@ -23,7 +25,7 @@ case "$by" in
     ;;
 esac
 
-question="$(printf '%s' "$*" | tr '\n\t\r' '   ' | sed -e 's/^ *//' -e 's/ *$//')"
+question="$(tr '\n\t\r' '   ' | sed -e 's/^ *//' -e 's/ *$//')"
 question="$(jq -Rr '.[0:300]' <<<"$question")"
 if [ -z "$question" ]; then
   echo "missing question" >&2

@@ -13,7 +13,8 @@
 # else which of plan.md / brief.md exist, else the agent state.
 # Last activity is the mtime of the session transcript, else of the newest
 # file in the notes dir. PR / CI is the newest PR that closes the issue.
-# Blocked on tells a permission prompt from a question, a worker still stuck
+# Blocked on tells a permission prompt from a plain-text question (which the
+# coordinator answers) and a dialog (which needs you), a worker still stuck
 # after an answer (watch.sh's still-blocked), and, for a worker that went on,
 # the newest answer recorded in <state-dir>/answers.tsv (by the coordinator
 # or relayed from the user).
@@ -223,12 +224,18 @@ while IFS=$'\t' read -r issue id reported _; do
     case "$result" in "status: stopped"* | "status: failed"*) blocked="see result.md" ;; esac
   elif [ "$cur" = "?" ]; then
     blocked="?"
-  elif [ "$cur" = "blocked" ] && [ "$reported" = "still-blocked" ]; then
+  elif [ "${reported%%:*}" = "still-blocked" ] && { [ "$cur" = "blocked" ] || [ "$cur" = "done" ]; }; then
     blocked="still blocked after answer: claude attach $id"
-  elif [ "$cur" = "blocked" ] && [ "$waiting" = "permission prompt" ]; then
-    blocked="permission prompt: claude attach $id"
   elif [ "$cur" = "blocked" ]; then
-    blocked="needs you: claude attach $id"
+    case "$waiting" in
+      "permission prompt" | "sandbox request" | "worker request" | "goal proposal")
+        blocked="permission prompt: claude attach $id"
+        ;;
+      "") blocked="question: coordinator is answering" ;;
+      *) blocked="needs you: claude attach $id" ;;
+    esac
+  elif [ "$cur" = "done" ] && [ "$reported" = "needs-input:question" ]; then
+    blocked="question: coordinator is answering"
   elif [ "$reported" = "ended" ] || [ "$cur" = "failed" ] || [ "$cur" = "stopped" ] || [ "$cur" = "gone" ]; then
     blocked="ended ($cur) with no result: claude attach $id"
   elif [ "$reported" = "stalled" ]; then

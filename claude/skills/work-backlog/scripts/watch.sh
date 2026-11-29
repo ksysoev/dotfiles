@@ -7,12 +7,19 @@
 #   finished <issue> <session> <first line of result.md>
 #   needs-input <issue> <session> <kind>
 #                                      the session is waiting for input; kind is
-#                                      permission (a permission prompt), question
-#                                      (it asked in plain text and ended its turn)
-#                                      or dialog (it used the question dialog)
+#                                      permission (a permission prompt, sandbox or
+#                                      worker request, goal proposal), question (it
+#                                      asked in plain text and ended its turn:
+#                                      blocked with no waitingFor, or done with a
+#                                      last message starting with QUESTION:) or
+#                                      dialog (it used the question dialog)
 #   still-blocked <issue> <session>    still blocked ANSWER_WAIT_MIN minutes
 #                                      (default 10) after an answer was recorded
 #                                      in answers.tsv for this block
+#
+# A new block after an answer prints needs-input again: when the kind changes,
+# or when the transcript has an assistant entry newer than the answer (the
+# worker took the answer and stopped again).
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
@@ -23,6 +30,7 @@
 # while it waits on a background job (CI), so idle alone is not "finished".
 #
 # Reported states are written back to sessions.tsv so an event is printed once.
+# A reported block keeps its kind (needs-input:<kind>, still-blocked:<kind>).
 # Its last column is when the session went idle (done) or blocked, else "-".
 set -uo pipefail
 
@@ -55,7 +63,24 @@ common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 answers="$state/answers.tsv"
+projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 touch "$sessions" "$handled"
+
+# last_assistant <sessionId>: "<epoch>\t<q>" for the transcript's last
+# assistant entry, where q is 1 when its text starts with QUESTION:.
+last_assistant() {
+  local f
+  for f in "$projects"/*/"$1".jsonl; do
+    [ -f "$f" ] || continue
+    # The last entries are enough; a transcript can be large.
+    tail -n 200 "$f" | jq -c 'select(.type == "assistant" and .isSidechain != true)
+      | [(try (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) catch ""),
+        ([.message.content[]? | select(.type == "text") | .text] | join("\n")
+          | if test("^\\s*[*_]*QUESTION:") then 1 else 0 end)]' 2>/dev/null |
+      tail -n 1 | jq -r '"\(.[0])\t\(.[1])"' 2>/dev/null
+    return
+  done
+}
 
 last_ready_check=0
 started="$(date +%s)"
@@ -70,9 +95,11 @@ while true; do
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
     row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
-      | "\(.state // "gone")\t\(.waitingFor // "")"' <<<"$agents")"
+      | "\(.state // "gone")\t\(.waitingFor // "")\t\(.sessionId // "")"' <<<"$agents")"
     cur="${row%%$'\t'*}"
+    sid="${row##*$'\t'}"
     waiting="${row#*$'\t'}"
+    waiting="${waiting%$'\t'*}"
     result="$common/implement-issue/$issue/result.md"
     new="$reported"
 
@@ -82,27 +109,50 @@ while true; do
         new="finished"
       fi
     else
+      last=""
+      [ -n "$sid" ] && last="$(last_assistant "$sid")"
+      kind=""
+      case "$cur" in
+        blocked)
+          case "$waiting" in
+            "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
+            "") kind="question" ;;
+            *) kind="dialog" ;;
+          esac
+          ;;
+        done)
+          [ "${last#*$'\t'}" = "1" ] && kind="question"
+          ;;
+      esac
+      [ -n "$kind" ] && cur="blocked"
       case "$cur" in
         blocked)
           case "$reported" in
-            needs-input)
+            needs-input* | still-blocked*)
               [ "$since" = "-" ] && since="$now"
+              old="${reported#*:}"
+              [ "$old" = "$reported" ] && old="$kind"
               answered="$(awk -F'\t' -v id="$id" -v s="$since" \
                 '$2 == id && $3 >= s && $3 > m {m = $3} END {print m}' "$answers" 2>/dev/null)"
-              if [ -n "$answered" ] && [ $((now - answered)) -ge $((ANSWER_WAIT_MIN * 60)) ]; then
+              at="${last%%$'\t'*}"
+              fresh=0
+              [ "$kind" != "$old" ] && fresh=1
+              if [ -n "$answered" ] && [ -n "$at" ] && [ "$at" -gt "$answered" ]; then fresh=1; fi
+              if [ "$fresh" -eq 1 ]; then
+                events+=("needs-input $issue $id $kind")
+                new="needs-input:$kind" since="$now"
+              elif [ "${reported%%:*}" = "still-blocked" ]; then
+                new="still-blocked:$kind"
+              elif [ -n "$answered" ] && [ $((now - answered)) -ge $((ANSWER_WAIT_MIN * 60)) ]; then
                 events+=("still-blocked $issue $id")
-                new="still-blocked"
+                new="still-blocked:$kind"
+              else
+                new="needs-input:$kind"
               fi
               ;;
-            still-blocked) ;;
             *)
-              case "$waiting" in
-                "permission prompt") kind="permission" ;;
-                "") kind="question" ;;
-                *) kind="dialog" ;;
-              esac
               events+=("needs-input $issue $id $kind")
-              new="needs-input" since="$now"
+              new="needs-input:$kind" since="$now"
               ;;
           esac
           ;;
@@ -113,7 +163,7 @@ while true; do
         done)
           # Leaving a block for idle starts the idle clock.
           case "$reported" in
-            needs-input | still-blocked) new="working" since="$now" ;;
+            needs-input* | still-blocked*) new="working" since="$now" ;;
           esac
           [ "$since" = "-" ] && since="$now"
           if [ $((now - since)) -ge $((STALL_MIN * 60)) ] && [ "$reported" != "stalled" ]; then
