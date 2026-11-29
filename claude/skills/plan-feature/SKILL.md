@@ -1,6 +1,6 @@
 ---
 name: plan-feature
-description: Turn feature requirements into one or more GitHub issues ready to implement. Explores the codebase, grills the user in rounds until every decision is settled, slices the work into vertical, independently shippable issues with blocking edges, and publishes them after the user approves. Use when the user gives feature requirements (text, a file or an issue) and asks to plan, spec, break down or file issues for it.
+description: Turn feature requirements into one or more GitHub issues ready to implement. Explores the codebase, grills the user in rounds until every decision is settled, slices the work into vertical, independently shippable issues with blocking edges, groups several issues under a GitHub milestone (one per phase for large features), and publishes them after the user approves. Use when the user gives feature requirements (text, a file or an issue) and asks to plan, spec, break down or file issues for it.
 argument-hint: <requirements text | path to file | issue url-or-number>
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git remote *) Bash(git rev-parse *)
@@ -32,6 +32,17 @@ Work through the phases in order. Stop only at the **Ask** checkpoints.
 - **No silent assumptions.** Each assumption is either confirmed by the user or
   written into the issue under *Assumptions*, where the implementer will see it.
 - **Use the project's words.** Name things the way the code and docs already do.
+- **Every Ask goes through the dialog.** Whenever you stop for the user, ask with
+  the interactive question dialog (`AskUserQuestion`), not a question in the chat
+  that they have to type an answer to:
+  - Give each question 2–4 concrete options. Put your recommended option first,
+    end its label with `(Recommended)`, and say why in its description.
+  - Don't add an "Other" option. The dialog always lets the user type their own
+    answer.
+  - Open-ended questions (a name, a config key, a default value) get 2–4 proposed
+    candidates too.
+  - Make each question stand on its own: lead with the context the user needs to
+    answer it. The dialog may hide the chat text above it.
 
 Keep working notes in
 `NOTES="$(git rev-parse --git-common-dir)/plan-feature/<feature-slug>"` (inside `.git`,
@@ -42,7 +53,8 @@ for the drafts. They survive context compaction and let you publish with
 ## Phase 1: Understand the requirements and the code
 
 1. Confirm the target repo: `gh repo view --json nameWithOwner,hasIssuesEnabled`. If it
-   is a fork or not the user's repo, or issues are disabled, **Ask** where to file.
+   is a fork or not the user's repo, or issues are disabled, **Ask** where to file
+   (offer the likely candidates, such as the upstream repo, as options).
 2. Restate the requirements to yourself: the problem, who has it, the goal, and
    what *done* looks like from the user's side.
 3. Start a read-only exploration subagent (e.g. `Explore`) with a fresh context. Ask it
@@ -63,7 +75,7 @@ or two; read it yourself.
 
 Map the open questions as a **decision tree**: each decision opens the ones that hang
 off it. The **frontier** is every open decision whose prerequisites are already
-settled. Ask the whole frontier in one round, wait for the answers, recompute the
+settled. Ask the frontier in one round, wait for the answers, recompute the
 frontier, ask the next round. A question that depends on another question in the
 same round belongs to a later round.
 
@@ -79,35 +91,27 @@ design:
 - rollout: feature flags, backwards compatibility, deprecations, docs
 - done: what observable result proves each part works
 
-Format each round like this, numbering across rounds:
+Ask each round as one dialog (see the ground rules for how to word the options):
 
-```
-❓ **Q1** - **<short title>**: <the question, with the options if there are any,
-and the trade-off in a sentence or two>
-
-➡️ <your recommended answer and why, in one line>
-
----
-
-❓ **Q2** - ...
-```
-
-- Word each question so that "yes" accepts your recommendation. The user can answer
-  `yes` to everything, or answer by number.
+- A round has at most 4 questions, the dialog's limit. If more of the frontier is
+  open, ask the 4 that matter most and carry the rest to the next round.
 - Lead each question with the context the user needs. They may not have the code in
-  their head.
+  their head, and they may not see the chat text above the dialog.
+- Put the trade-off in the option descriptions, so the user can pick without
+  scrolling back.
 - If a fact is needed mid-round, start a subagent to look it up. Ask the questions
   that don't depend on it now; ask the rest once it reports.
 - Record every answer in `decisions.md` as you go.
-- If the user says "you decide" or "skip", take your recommendation and record it
-  as an assumption.
+- If the user answers "you decide" or "skip" through *Other*, take your
+  recommendation and record it as an assumption.
 
 Stop grilling when the frontier is empty. A two-line, obvious feature may need no
 questions at all. Say so and move on.
 
-**Ask** for confirmation of the shared understanding: a short summary of the
-goal, the decisions and what is out of scope. Don't move to Phase 3 until the user
-agrees.
+**Ask** for confirmation of the shared understanding. First print a short summary
+of the goal, the decisions and what is out of scope as text. Then ask through the
+dialog whether it is right, with options such as "Correct, move on (Recommended)"
+and "Something is wrong or missing". Don't move to Phase 3 until the user agrees.
 
 ## Phase 3: Decide the shape: one issue or several
 
@@ -128,9 +132,6 @@ working session, and one set of acceptance criteria covers it.
 - Leave out what wasn't decided. A follow-up that isn't needed now goes in the
   *Out of scope* list, not into an issue.
 
-When there are several issues, add a **parent issue** that holds the goal, the
-decisions and the list of children. The children are its sub-issues.
-
 ### Dependencies
 
 With several issues, write down the dependency graph explicitly. Every issue gets
@@ -147,24 +148,31 @@ a **blocked by** list: the issues that must be merged before work on it can star
 - These edges are published as GitHub's native issue dependencies (the
   *Relationships* field: blocked by / blocking), not just as text in the body.
 
-### Milestones for phases
+### Grouping with milestones
 
-When the feature needs a significant number of issues (as a rule of thumb, more
-than about six), or it falls naturally into stages, group the issues into
-**milestones**, one per phase of development:
+Group the issues with GitHub **milestones**, not a parent issue. Don't create a
+parent issue or sub-issues.
 
-- Each phase ends in something usable or demoable: a working core first, then the
-  extensions, then the polish. A phase is not a layer ("backend", "frontend").
-- Phases are ordered. An issue may be blocked by issues in its own phase or
-  earlier phases, never later ones. If it is, move one of them.
-- Name each milestone `<Feature>: <phase>`, for example `Export: 1 - CSV core`,
-  with a one-line description of what the phase delivers.
-- Reuse a matching milestone that already exists
-  (`gh api repos/{owner}/{repo}/milestones --jq '.[].title'`) instead of making a
-  duplicate. Set due dates only if the user gives them.
+- **One issue:** no milestone.
+- **Two or more issues:** one milestone named `<Feature>`, for example `Export`.
+  Its description holds the shared context: the goal, the decisions that apply to
+  the whole feature, and what is out of scope. Each issue repeats only the
+  decisions that apply to it.
+- **More than about six issues, or work that falls naturally into stages:** one
+  milestone per phase of development, named `<Feature>: N - <phase>`, for example
+  `Export: 1 - CSV core`. Each phase milestone's description says what the phase
+  delivers, followed by the full shared goal, decisions and out of scope. Repeat
+  that context in every phase instead of pointing back to phase 1, so an issue plus
+  its milestone is enough to work from.
+  - Each phase ends in something usable or demoable: a working core first, then the
+    extensions, then the polish. A phase is not a layer ("backend", "frontend").
+  - Phases are ordered. An issue may be blocked by issues in its own phase or
+    earlier phases, never later ones. If it is, move one of them.
 
-For fewer issues, don't use milestones; the parent issue and the dependencies are
-enough.
+Use the milestone description template in
+[issue-templates.md](issue-templates.md). Reuse a matching milestone that already
+exists (`gh api repos/{owner}/{repo}/milestones --jq '.[].title'`) instead of
+making a duplicate. Set due dates only if the user gives them.
 
 If the work is far too large to plan in one session, with major decisions that
 need research or prototypes first, say so, and propose planning only the first,
@@ -180,15 +188,16 @@ Before showing the drafts, check them yourself:
 
 - Every decision from `decisions.md` is in some issue, or is listed as out of scope.
 - Every acceptance criterion is observable and checkable, not "works well" or "is fast".
-- Each issue makes sense to someone who reads only that issue and its parent.
+- Each issue makes sense to someone who reads only that issue and its milestone.
 - No two issues overlap, and together they cover the whole feature.
 - No exact file paths, line numbers or code. They go stale. Name modules and
   behavior instead. Exception: a type, schema or interface shape the user decided on.
-
+- Each milestone description has the goal, the shared decisions and what is out of
+  scope (and, for a phase, what the phase delivers).
 - The dependency graph has no cycles, and no issue depends on a later milestone.
 
-**Ask** for approval. Show the breakdown first, grouped by milestone if there are
-any, then the full bodies:
+**Ask** for approval. First print, as text, the breakdown grouped by milestone if
+there are any, then the milestone descriptions and the full issue bodies:
 
 ```
 Milestone "Export: 1 - CSV core": export one table to CSV from the CLI
@@ -200,40 +209,40 @@ Milestone "Export: 2 - Formats": ...
 Can start now: 1
 ```
 
-Ask whether the granularity is right, whether the blocking edges are right, whether
-the phases are right (if any), and whether anything should be merged, split,
-dropped or worded differently. Iterate
-until the user approves. Also confirm the labels: use labels that already exist
-(`gh label list`); create a new one only if the user wants it.
+Then ask through the dialog. Ask whether to publish as drafted (recommended when
+you see no problem), or what to change: the granularity (merge, split or drop
+issues), the blocking edges, the milestones or phases, or the wording. Pick the
+options that fit this plan. Also ask which labels to use, with the fitting
+existing labels (`gh label list`) as options; create a new label only if the user
+wants it. Apply the changes, print what changed, and ask again until the user
+approves.
 
 ## Phase 5: Publish
 
 Create the issues with `gh`, in dependency order, so every blocker exists before
 the issues it blocks:
 
-1. If phases were agreed, create the missing milestones first:
-   `gh api repos/{owner}/{repo}/milestones -f title="<title>" -f description="<what the phase delivers>"`.
-2. With several issues, create the parent next. Put it in the first milestone.
-3. Create each child: `gh issue create --title ... --body-file <draft> --parent <parent>
+1. With two or more issues, create the missing milestones first, each with the
+   description you drafted:
+   `gh api repos/{owner}/{repo}/milestones -f title="<title>" -F description=@<draft>`.
+2. Create each issue: `gh issue create --title ... --body-file <draft>
    --blocked-by <n,n> --milestone "<title>"` plus `--label` / `--type` as agreed.
-   Use the real numbers returned by earlier creates. Never write a placeholder like
-   `#<n>`; GitHub links it to an unrelated issue.
-4. **Check the dependencies landed.** For every issue with blockers, compare
+   Leave out `--milestone` for a single issue. Use the real numbers returned by
+   earlier creates. Never write a placeholder like `#<n>`; GitHub links it to an
+   unrelated issue.
+3. **Check the dependencies landed.** For every issue with blockers, compare
    `gh issue view <n> --json blockedBy --jq '[.blockedBy.nodes[].number]'` with the
    approved graph. Add a missing edge with `gh issue edit <n> --add-blocked-by <m>`
    and remove a wrong one with `--remove-blocked-by`.
-5. If `gh` can't set dependencies (old `gh`), use the REST API:
+4. If `gh` can't set dependencies (old `gh`), use the REST API:
    `gh api --method POST repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by -F issue_id=<blocker database id>`,
    where the database id is `gh api repos/{owner}/{repo}/issues/<m> --jq .id`, not
    the issue number. Only if the repo has no dependencies at all (some GitHub
    Enterprise versions) fall back to a `Blocked by: #<n>` line at the top of the
-   body, and tell the user. Do the same with `Part of #<parent>` if sub-issues
-   aren't available.
-6. Update the parent's body with the real child numbers, grouped by milestone
-   (`gh issue edit <parent> --body-file ...`).
-7. If the requirements came from an existing issue, link the new issues to it
-   (sub-issues, or a comment listing them). Don't close it or rewrite its body
-   unless the user asks.
+   body, and tell the user.
+5. If the requirements came from an existing issue, link the new issues to it with
+   a comment listing them (`gh issue comment <issue> --body-file ...`). Don't close
+   it or rewrite its body unless the user asks.
 
 If a create fails partway, stop, report what was created, and fix forward. Never
 create duplicates by retrying blindly; check with `gh issue list` first.
@@ -242,6 +251,7 @@ create duplicates by retrying blindly; check with `gh issue list` first.
 
 Report briefly:
 
+- The milestones created or reused, with their links, if any.
 - Each issue as `#<n> <title>` with its link, grouped by milestone if there are
   any, in dependency order, marked with what blocks it, and which ones can start
   now.

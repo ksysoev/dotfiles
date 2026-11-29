@@ -44,9 +44,14 @@ Related issues, the closest existing feature to copy, and any constraint found i
 the code. Name modules, not file paths.
 ```
 
-## Parent issue (several issues)
+## Milestone description (several issues)
+
+The shared context for every issue in the milestone. With one milestone per phase,
+start with the phase line and repeat the rest in full in every phase.
 
 ```markdown
+Phase N of <Feature>: <what this phase delivers, from the user's side>.
+
 ## Goal
 
 The problem and the desired result, in a few sentences.
@@ -55,29 +60,17 @@ The problem and the desired result, in a few sentences.
 
 - <decision>: <choice>, <why>
 
-## Plan
-
-Dependencies are set as GitHub issue dependencies; the list below is for reading.
-
-### <Milestone 1 title>: <what the phase delivers>
-
-1. #<n> <title>: <what it delivers>
-2. #<n> <title> (blocked by #<n>): <what it delivers>
-
-### <Milestone 2 title>: ...
-
-(Without milestones, one flat list.)
-
 ## Out of scope
 
 - <ruled out, and why>
 ```
 
+Leave out the phase line when the feature has a single milestone. Don't list the
+issues: the milestone already shows them, so the list can't drift out of date.
+
 ## Child issue (one slice)
 
 ```markdown
-Part of #<parent>.
-
 ## What to build
 
 The end-to-end behavior this slice makes work, from the user's side. Not a list of
@@ -91,10 +84,9 @@ layers.
 ## Notes
 
 Decisions, assumptions and constraints that apply to this slice only. The shared
-ones live in the parent.
+ones live in the milestone description.
 ```
 
-Leave out the `Part of` line when the issue was created with `--parent`. Don't
-list dependencies in the body: they live in GitHub's dependency field, so they
+Don't list dependencies in the body: they live in GitHub's dependency field, so they
 can't drift out of date. Add a `Blocked by: #<n>` line only when native
 dependencies were not available.
