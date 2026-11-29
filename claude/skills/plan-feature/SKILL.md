@@ -43,6 +43,11 @@ Work through the phases in order. Stop only at the **Ask** checkpoints.
     candidates too.
   - Make each question stand on its own: lead with the context the user needs to
     answer it. The dialog may hide the chat text above it.
+  - If the user picks an option that needs details (a change, a correction) and
+    types none, ask a follow-up dialog with the concrete choices instead of
+    guessing.
+  - The one exception: when there are no requirements at all, ask for them in
+    plain text.
 
 Keep working notes in
 `NOTES="$(git rev-parse --git-common-dir)/plan-feature/<feature-slug>"` (inside `.git`,
@@ -174,10 +179,9 @@ parent issue or sub-issues.
 Use the milestone description template in
 [issue-templates.md](issue-templates.md). Reuse a matching milestone that already
 exists instead of making a duplicate. Look in open and closed ones:
-`gh api --paginate 'repos/{owner}/{repo}/milestones?state=all' --jq '.[] | [.number, .state, .title] | @tsv'`.
-If the match is closed, or its description differs from what you'd write, **Ask**
-whether to reopen it or update its description. Set due dates only if the user
-gives them.
+`gh api --paginate 'repos/{owner}/{repo}/milestones?state=all' --jq '.[] | [.number, .state, .title, .html_url] | @tsv'`.
+A closed milestone has to be reopened before issues can be added to it. Set due
+dates only if the user gives them.
 
 If the work is far too large to plan in one session, with major decisions that
 need research or prototypes first, say so, and propose planning only the first,
@@ -215,7 +219,7 @@ Milestone "Export: 2 - Formats" (existing #4): ...
 Can start now: 1
 ```
 
-Then ask through the dialog, in one dialog with two questions:
+Then ask through one dialog with these questions:
 
 - **The plan:** "Publish as drafted" (recommended when you see no problem) and up
   to three kinds of change that fit this plan, for example the granularity (merge,
@@ -224,7 +228,10 @@ Then ask through the dialog, in one dialog with two questions:
   milestone, so there are never more than 4 options.
 - **The labels:** a multi-select question with up to 4 fitting existing labels
   (`gh label list`) as options; the user can type others or "none" through
-  *Other*. Create a new label only if the user wants it.
+  *Other*. If fewer than 2 existing labels fit, offer "No labels" and
+  "Create <name>" instead. Create a new label only if the user wants it.
+- **Reused milestones**, only if one is closed or its description differs from
+  the one you drafted: whether to reopen it and replace its description.
 
 Apply the changes, print what changed, and ask again until the user approves.
 
@@ -236,7 +243,9 @@ the issues it blocks:
 1. With two or more issues, create the missing milestones first, each with the
    description you drafted:
    `gh api repos/{owner}/{repo}/milestones -f title="<title>" -F description=@$NOTES/milestones/<slug>.md --jq .html_url`.
-   Keep the URL it prints for the report.
+   Keep the URL it prints for the report. Reopen or update a reused milestone if
+   the user agreed:
+   `gh api --method PATCH repos/{owner}/{repo}/milestones/<number> -f state=open -F description=@$NOTES/milestones/<slug>.md`.
 2. Create each issue: `gh issue create --title ... --body-file <draft>
    --blocked-by <n,n> --milestone "<title>"` plus `--label` / `--type` as agreed.
    Leave out `--milestone` for a single issue. Use the real numbers returned by
