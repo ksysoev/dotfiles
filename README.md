@@ -11,7 +11,8 @@ the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
 | `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude; wsget *(home)*), pinned in `mise.lock` (`mise.home.lock` for the home ones) |
 | `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed); hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
-| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the Claude Code skills and the `~/.ssh/config` block *(home)* |
+| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the Claude Code skills and the `~/.ssh/config` block *(home)* |
+| `[vars]`, `[bootstrap.files]` | The [git identity](#git) *(work)*: asked for once, rendered into `~/.config/git-profile/` |
 | `[bootstrap.mise_shell_activate]` | mise shims in `~/.zprofile` for login shells and GUI apps |
 | `[bootstrap.macos.launchd.agents]` | Loads SSH keys from the macOS Keychain into the agent at login |
 | `[bootstrap.settings.macos.*]` | Dock, Finder, key repeat, dark mode, hot corner, Caps Lock → Control |
@@ -31,9 +32,10 @@ curl -fsSL https://raw.githubusercontent.com/ksysoev/dotfiles/main/bootstrap.sh 
    or if the name is unknown;
 2. installs the Xcode Command Line Tools (asks for your password);
 3. installs mise into `~/.local/bin`;
-4. runs `mise bootstrap -E <profile> --save-env --from <this repo>`. That clones the repo to
-   `~/Documents/Dev/dotfiles`, links `~/.config/mise` to `.config/mise/`, saves the profile
-   and applies everything in the table above plus the profile's own file.
+4. runs `mise bootstrap -E <profile> --save-env --prompt-vars --from <this repo>`. That clones
+   the repo to `~/Documents/Dev/dotfiles`, links `~/.config/mise` to `.config/mise/`, saves the
+   profile and applies everything in the table above plus the profile's own file. On a work
+   machine it first asks for the [work git identity](#git).
 
 Then **log out and back in** so the keyboard and other macOS settings take effect.
 
@@ -71,8 +73,8 @@ To add something only one profile gets, put it in that profile's file, in the sa
 
 | Profile | What only it gets |
 |---|---|
-| `home` | wsget; hugo, imagemagick, img2pdf; the Claude Code skills; the SSH key sync hook and the `~/.ssh/config` block |
-| `work` | Nothing yet |
+| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; the Claude Code skills; the SSH key sync hook and the `~/.ssh/config` block |
+| `work` | The work git identity, from values asked for on the first bootstrap |
 
 To switch a machine to the other profile, first remove what the old profile's files created,
 then apply and save the new one:
@@ -155,9 +157,39 @@ Git reads `~/.config/git/`, which is a symlink to [`.config/git/`](.config/git/)
 
 | File | Purpose |
 |---|---|
-| `config` | Identity, SSH commit signing, the gh credential helper, the SSH `insteadOf` rewrite |
+| `config` | Everything but identity: SSH commit signing, the gh credential helper, the SSH `insteadOf` rewrite, LFS, pull and push. Includes the profile's identity file last |
 | `ignore` | Global gitignore (git's default location, so there's no `core.excludesfile`) |
-| `allowed_signers` | Lets `git log --show-signature` verify your own SSH-signed commits locally |
+| `home/identity`, `home/allowed_signers` | The home profile's identity, linked into `~/.config/git-profile/` |
+
+Name, email, signing key and allowed signers come from `~/.config/git-profile/`, outside the
+repo, so nothing a profile writes there shows up in `git status`:
+
+| File | Home | Work |
+|---|---|---|
+| `identity` | Symlink to `home/identity` | Rendered from mise `[vars]` (`[bootstrap.files]` in `config.work.toml`) |
+| `allowed_signers` | Symlink to `home/allowed_signers` | Rendered from the same vars |
+
+`config` sets `user.useConfigOnly` and no signing key. A machine without an identity (no file, or
+work values not given yet) can't commit at all, rather than commit or sign as the wrong person.
+`git config --show-origin --get user.email` shows which file the email comes from. A pulled
+change to identity applies on the next `mise bootstrap` (`mise bootstrap --update` pulls and
+applies in one go).
+
+On a work machine, `mise bootstrap --prompt-vars` asks once for the work name, email and SSH
+signing public key (the line from `~/.ssh/<key>.pub`). `bootstrap.sh` passes the flag whenever it
+has a terminal, `curl | bash` included. mise saves the answers in `$MISE_STATE_DIR/vars.toml`
+(normally `~/.local/state/mise/`), never in this repo, and doesn't ask again. If bootstrap ran
+without a terminal, or to set them later:
+
+```sh
+mise vars prompt                                  # ask for the ones not answered yet
+mise vars work_git_email=me@example.com           # change one answer
+mise vars unset work_git_signingkey               # forget one, so `mise vars prompt` asks again
+mise bootstrap --only files                       # re-render ~/.config/git-profile/
+```
+
+`mise bootstrap -E work plan` lists the two work files and whether they would change. `mise vars`
+shows the saved values.
 
 Keep `~/.gitconfig` absent. If it exists, git reads it after this config and
 `git config --global` writes to it instead of the repo.
@@ -166,8 +198,9 @@ Keep `~/.gitconfig` absent. If it exists, git reads it after this config and
 
 The key sync and the `~/.ssh/config` block below are home-only: they live in
 `config.home.toml`, and a work machine gets neither. The `ssh-load-keychain` LaunchAgent is
-shared, and so is the git config, which signs commits with the github key and uses SSH for
-GitHub: on a work machine, set up a key and its `~/.ssh/config` entry by hand. The private
+shared, and so is the git config, which uses SSH for GitHub and signs commits with the
+profile's key: on a work machine, set up a key and its `~/.ssh/config` entry by hand, and give its
+public key as the [work signing key](#git). The private
 keys aren't in this repo. They're backed up to **iCloud Drive → `Backups/ssh`**,
 and every `mise bootstrap` syncs them with
 [`bootstrap/ssh-keys.sh`](bootstrap/ssh-keys.sh), run as a `post-dotfiles` hook:

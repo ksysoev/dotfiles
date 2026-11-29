@@ -1,0 +1,9 @@
+# Home profile git identity. ~/.config/git-profile/identity links here
+# ([dotfiles] in ~/.config/mise/config.home.toml); the shared config includes it.
+
+[user]
+	name = Kirill Sysoev
+	email = k.sysoev@me.com
+	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILQUdlfvHRBjMLM9TKWBxKvOBx5B0hHOf05rJSP5m/Me
+[gpg "ssh"]
+	allowedSignersFile = ~/.config/git-profile/allowed_signers

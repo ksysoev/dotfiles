@@ -3,3 +3,51 @@
 #
 # Put entries here that only belong on a work Mac, in the same sections
 # config.toml uses ([tools], [bootstrap.packages], [dotfiles], ...).
+
+# ---------------------------------------------------------------------------
+# Git identity. `mise bootstrap --prompt-vars` (bootstrap.sh passes it) asks for
+# these once and saves the answers in $MISE_STATE_DIR/vars.toml, never in this
+# repo. Change one later with `mise vars work_git_email=...` (or `mise vars unset
+# work_git_email` and `mise vars prompt`), then `mise bootstrap --only files`.
+# ---------------------------------------------------------------------------
+[vars.work_git_name]
+prompt = "Work git author name"
+default = ""
+
+[vars.work_git_email]
+prompt = "Work git email"
+default = ""
+
+[vars.work_git_signingkey]
+prompt = "Work SSH signing public key (the line from ~/.ssh/<key>.pub)"
+default = ""
+
+# Rendered files instead of [dotfiles] so `mise bootstrap plan` lists them. They
+# live outside the repo (~/.config/git links into it). Until every var has a
+# value, the identity has no [user], so git can't commit or sign as anyone.
+[bootstrap.directories."~/.config/git-profile"]
+
+[bootstrap.files."~/.config/git-profile/identity"]
+template = true
+content = """
+# Work profile git identity, rendered by mise bootstrap from [vars] in
+# config.work.toml. Edit the vars, not this file.
+{% if vars.work_git_name and vars.work_git_email and vars.work_git_signingkey -%}
+[user]
+	name = {{ vars.work_git_name }}
+	email = {{ vars.work_git_email }}
+	signingkey = {{ vars.work_git_signingkey }}
+[gpg "ssh"]
+	allowedSignersFile = ~/.config/git-profile/allowed_signers
+{% else -%}
+# Not set yet: run `mise vars prompt`, then `mise bootstrap --only files`.
+{% endif -%}
+"""
+
+[bootstrap.files."~/.config/git-profile/allowed_signers"]
+template = true
+content = """
+{% if vars.work_git_email and vars.work_git_signingkey -%}
+{{ vars.work_git_email }} namespaces="git" {{ vars.work_git_signingkey }}
+{% endif -%}
+"""

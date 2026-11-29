@@ -13,6 +13,9 @@
 "brew:img2pdf" = "latest"
 
 [dotfiles]
+# Git identity, included by .config/git/config (the work profile renders these from vars).
+"~/.config/git-profile/identity" = { source = "~/Documents/Dev/dotfiles/.config/git/home/identity" }
+"~/.config/git-profile/allowed_signers" = { source = "~/Documents/Dev/dotfiles/.config/git/home/allowed_signers" }
 # Personal skills, linked one by one: ~/.claude/skills/synced is reserved for claude.ai.
 # They work on GitHub issues and PRs, so work machines don't get them.
 "~/.claude/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/claude/skills/implement-issue" }
