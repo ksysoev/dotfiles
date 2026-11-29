@@ -2,7 +2,8 @@
 #
 # ~/.config/mise is a symlink to this directory (`mise bootstrap --from` creates it),
 # so `mise use -g` and `mise upgrade` edit these tracked files. Exact tool versions
-# are pinned in mise.lock (mise.home.lock for the home profile's tools).
+# are pinned per machine in mise.lock (and mise.<profile>.lock), which are
+# gitignored: each machine stays on its versions until `mise upgrade` is run there.
 #
 # Every machine runs under one profile, home or work. Its file (config.home.toml or
 # config.work.toml) is loaded on top of this one. The choice is saved per machine in

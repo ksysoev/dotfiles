@@ -8,7 +8,7 @@ the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
 
 | Section | What it manages |
 |---|---|
-| `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude; wsget *(home)*), pinned in `mise.lock` (`mise.home.lock` for the home ones) |
+| `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude; wsget *(home)*), pinned per machine in the gitignored `mise.lock` (`mise.home.lock` for the home ones) |
 | `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed); hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
 | `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the Claude Code skills and the `~/.ssh/config` block *(home)* |
@@ -56,8 +56,8 @@ Every machine runs under one profile: `home` for a personal Mac or `work` for a 
 
 The profile is saved per machine in `~/.config/mise/miserc.local.toml` (`env = ["home"]`), so
 every mise command, `mise bootstrap --update` included, uses it without `-E`. That file is
-gitignored. A profile's own lockfile (`mise.<env>.lock`) is committed once the profile
-declares `[tools]` (`mise.home.lock` today) and gitignored otherwise.
+gitignored. So are the lockfiles (`mise.lock` and the profile's `mise.<env>.lock`): each
+machine pins its own versions and keeps them until `mise upgrade` is run there.
 
 | Task | Command |
 |---|---|
@@ -126,8 +126,7 @@ mise upgrade                       # upgrade and update mise.lock
 
 `mise use -g` always writes the shared `config.toml`. For a home-only or work-only tool, add
 the line to `[tools]` in `config.home.toml` or `config.work.toml` by hand, then run
-`mise lock --global` to pin it in that profile's `mise.<env>.lock` (commit it, and un-ignore
-`mise.work.lock` in `.config/mise/.gitignore` for the first work tool).
+`mise lock --global` to pin it in that profile's `mise.<env>.lock` on this machine.
 
 Commit `.config/mise/` afterwards.
 
