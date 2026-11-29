@@ -12,7 +12,13 @@
 # the first line of result.md, else the last log.md entry that names a phase,
 # else which of plan.md / brief.md exist, else the agent state.
 # Last activity is the mtime of the session transcript, else of the newest
-# file in the notes dir. PR / CI is the newest PR that closes the issue.
+# file in the notes dir. PR / CI is the newest PR that closes the issue,
+# then its merge state from <state-dir>/prs.tsv (written by merge.sh):
+# waiting for CI, waiting for review (a required or re-review), waiting for
+# GitHub (mergeability), blocked by GitHub, in merge queue, gate unknown
+# (retried), held: draft, sent back n/2, sent back (behind), merge failed,
+# gave up (<kind>) or merged, as in
+# `#23 red · sent back 1/2`. Phase is merged once merge.sh merged it.
 # Blocked on tells a permission prompt from a plain-text question (which the
 # coordinator answers) and a dialog (which needs you), a worker still stuck
 # after an answer (watch.sh's still-blocked), and, for a worker that went on,
@@ -39,6 +45,7 @@ sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 titles="$state/titles.tsv"
 answers="$state/answers.tsv"
+prs_tsv="$state/prs.tsv"
 projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 now="$(date +%s)"
 mkdir -p "$state"
@@ -155,6 +162,28 @@ pr_ci() {
       end' <<<"$prs"
 }
 
+# merge_state <issue>: "<state>\t<label>" from prs.tsv, or nothing.
+merge_state() {
+  awk -F'\t' -v n="$1" -v max="${MAX_FIX:-2}" '$1 == n {
+    split($6, v, " ")
+    if ($4 == "merged") l = "merged"
+    else if ($4 == "fixing" && v[1] == "behind") l = "sent back (behind)"
+    else if ($4 == "fixing") l = "sent back " $5 "/" max
+    else if ($4 == "gave-up") l = "gave up (" v[1] ")"
+    else if ($4 == "held") l = "held: " v[1]
+    else if ($6 == "merge-failed") l = "merge failed"
+    else if ($6 == "queued") l = "in merge queue"
+    else if (v[1] == "pending" && v[2] == "ci") l = "waiting for CI"
+    else if (v[1] == "pending" && v[2] == "review") l = "waiting for review"
+    else if (v[1] == "pending" && v[2] == "mergeable") l = "waiting for GitHub"
+    else if (v[1] == "pending" && v[2] == "blocked") l = "blocked by GitHub"
+    else if (v[1] == "unknown") l = "gate unknown"
+    else l = "waiting"
+    print $4 "\t" l
+    exit
+  }' "$prs_tsv" 2>/dev/null
+}
+
 out="$(mktemp "$state/status.XXXXXX")"
 sig=""
 {
@@ -251,8 +280,14 @@ while IFS=$'\t' read -r issue id reported _; do
     fi
   fi
 
-  cells="$(cell "$(title "$issue")") | $id | $(cell "$phase" 50)"
   pr="$(pr_ci "$issue")"
+  merge="$(merge_state "$issue")"
+  if [ -n "$merge" ]; then
+    [ "${merge%%$'\t'*}" = "merged" ] && phase="merged"
+    # GitHub's own "merged" says it already.
+    case "$pr" in *" merged") ;; *) pr="$pr · ${merge#*$'\t'}" ;; esac
+  fi
+  cells="$(cell "$(title "$issue")") | $id | $(cell "$phase" 50)"
   echo "| $issue | $cells | $activity | $pr | $blocked |" >>"$out"
   sig="$sig$issue|$cells|$pr|$blocked"$'\n'
 done < <(cat "$sessions" 2>/dev/null)

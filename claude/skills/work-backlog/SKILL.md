@@ -1,9 +1,9 @@
 ---
 name: work-backlog
-description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. Blocked issues wait until their blockers are merged. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
-argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>] [--permission-mode <mode>]"
+description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. The coordinator merges each PR once it passes the merge gate (checks green, no conflicts, not a draft, no changes requested) and sends failures back to the worker, so blocked issues start when their blockers merge. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
+argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>] [--permission-mode <mode>] [--no-merge]"
 disable-model-invocation: true
-allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh repo view *) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *) SendMessage ListAgents AskUserQuestion PushNotification
+allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh repo view *) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *) SendMessage ListAgents AskUserQuestion PushNotification
 ---
 
 # Work a GitHub backlog in a loop
@@ -18,6 +18,8 @@ Parse them:
 - **`--parallel <n>`**: how many issues run at once. Default `1`, which means
   sequential. Never go above `5` unless the user insists: each session is a full
   `/implement-issue` run with its own subagents, and they share your rate limits.
+  A worker whose PR waits for CI or the merge frees its slot. One sent back to fix
+  its PR works again, so for that fix the run can go above `<n>`.
 - **`--rounds <n>`**: passed through to `/implement-issue` as its review rounds.
   Default: none, so each run picks its own.
 - **`--update-every <min>`**: how often to post the status table when nothing else
@@ -27,6 +29,8 @@ Parse them:
   `auto`. One of `auto`, `manual`, `acceptEdits`, `dontAsk`. Anything else (including
   `bypassPermissions` and `plan`), stop and tell the user the valid values. Don't
   pick one for them.
+- **`--no-merge`**: never merge. Workers' PRs stay open for the user to merge, and
+  blocked issues wait for that. Without it, you merge each PR through `merge.sh`.
 
 You are the **orchestrator**. You never implement anything yourself. Each issue is
 done by `/implement-issue` in its own background session (`claude --bg --worktree`):
@@ -41,10 +45,12 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 |---|---|
 | `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent) or `skipped` (a label like `question` or `wontfix`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
 | `launch.sh <state> <repo> <issue> [rounds] [permission-mode]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, in the given permission mode (default `auto`), and records it in `sessions.tsv`. Prints the session id. Rounds may be `""`. The worker is told to ask questions in plain text, in a last message with a line starting with `QUESTION:`, and end its turn, never with the question dialog, so you can answer it with a message. |
-| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
+| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, `gate <n> <id> <pr> <verdict>` (a waiting or held PR's gate verdict changed, checked every minute), or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
 | `pending.sh <id>` | What a blocked worker waits for: `kind: question\|dialog\|permission\|none\|unknown`, then up to 40 lines of text: the question (last message of the transcript; a long one keeps its start and end), or the prompt on its screen. A worker that ended its turn (`claude agents` shows blocked with no `waitingFor`, or done) counts as a question only when its last message has a `QUESTION:` line; otherwise its turn just ended and it is idle. |
 | `answer.sh <state> <n> <id> coordinator\|user` | Records in `answers.tsv` that an answer to the question on stdin was sent to the worker, by you or relayed from the user. Run it after every answer you send, with the question in a quoted heredoc (see **Answering a question**). |
-| `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI, blocked on), then a `queue:` line (ready, blocked, waiting for merge). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
+| `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI with its merge state from `prs.tsv`: `waiting for CI`, `waiting for review`, `blocked by GitHub`, `gate unknown`, `held: draft`, `sent back n/2`, `merge failed`, `gave up (<kind>)`, `merged`, blocked on), then a `queue:` line (ready, blocked, waiting for merge). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
+| `gate.sh <repo> <pr>` | Read-only merge gate of a PR, one line: `pass <sha>`, `pending ci\|review\|mergeable\|blocked …`, `red <checks>`, `conflict <base>`, `behind <base>`, `changes-requested`, `draft`, `merged`, `closed` or `unknown <reason>`. Counts required checks, or all checks when none are required; a PR with no checks waits while its base branch has some (CI not started), for up to 15 minutes. Without review rules, a reviewer's latest review requesting changes counts. |
+| `merge.sh <state> <repo> <milestone> <n> <id> <pr>` | Runs the gate and acts on it, records it in `prs.tsv`, prints one line: `merged <n> <pr> <method> unblocks #a,#b\|-` (merged at the gated commit, remote branch deleted; `?` when the backlog can't be read; `- unblocks ?` when someone else merged it), `merge-failed`, `waiting` (`waiting <n> <pr> queued`: accepted into a merge queue or auto-merge, not merged yet; never asked to merge again, the watcher reports when it merges or fails), `held`, `fix <n> <pr> <kind> <k>/2 <file>` (details for the worker in `<file>`; its `result.md` is moved aside so the watcher sees it working again; `behind` uses no attempt), `gave-up <n> <pr> <kind> <summary>` (after 2 fixes) or `gave-up <n> <pr> closed -`, or `unknown` (recorded as waiting, retried by the watcher). The only way you merge. Run it for one PR at a time: it locks `prs.tsv` while reading and writing its row. |
 
 ## Phase 1: Set up
 
@@ -66,10 +72,14 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    - `status.md`: the last status table. Tell the user its path once at the start, so
      they can open it from another terminal.
    - `answers.tsv`: one row per answer sent to a worker (written by `answer.sh`, read it but don't edit it).
+   - `prs.tsv`: merge state per PR (written by `merge.sh`, read it but don't edit it).
    - `status.sig`, `titles.tsv`: written by `status.sh`. Don't touch them.
    If `STATE` already exists, this is a **resume**: compare `sessions.tsv` with
    `claude agents --json --all` and with what's on GitHub. Keep sessions that are
-   still running. Treat issues that now have a PR as done. Tell the user what you
+   still running. Treat issues that now have a PR as done; in merge mode, run `merge.sh`
+   for each finished `pr-open` worker with no `prs.tsv` row whose session still exists
+   in `claude agents --json --all`. A PR whose session is gone (from an earlier
+   `--no-merge` run, say) is the user's: list those once. Tell the user what you
    picked up, then run `status.sh` and post its table.
 4. **Preflight.** `claude agents --json` works, `gh auth status` is fine, and the
    `implement-issue` skill exists (`~/.claude/skills/implement-issue` or the
@@ -117,7 +127,13 @@ Run exactly one watcher at a time.
 
 | Event | What to do |
 |---|---|
-| `finished <n> <id> status: pr-open <url> ...` | Log it. Check the PR exists (`gh pr view <url> --json state,headRefName`). Then `claude rm <id>`: it removes the worktree, and the branch is pushed. Tell the user in one line: `#n → <url> (ci=…)`. |
+| `finished <n> <id> status: pr-open <url> ...` | Log it. Tell the user in one line: `#n → <url> (ci=…)`. With `--no-merge`: check the PR exists (`gh pr view <url> --json state,headRefName`), then `claude rm <id>` (it removes the worktree; the branch is pushed). Otherwise run `merge.sh "$STATE" <repo> "<milestone>" <n> <id> <pr-number>` and handle its line, below. |
+| merge.sh: `merged <n> <pr> … unblocks …` | `claude rm <id>`. Tell the user `#n merged → unblocks #a, #b` (`unblocks nothing` for `-`; for `?`, take what it unblocked from the next `ready` event). A trailing `(issue still open)` means the PR didn't close the issue: say so, the issues it blocks stay blocked until the user closes it. Restart the watcher: its first poll re-checks the backlog. |
+| merge.sh: `waiting` / `held` | Nothing to the worker. The status table shows it, and the watcher reports a `gate` event when it changes. |
+| merge.sh: `fix <n> <pr> <kind> <k>/2 <file>` | `SendMessage` to the worker (`<url>` is `https://github.com/<repo>/pull/<pr>`): "PR <url> failed the merge gate (<kind>, attempt k/2; for `behind`: the base branch moved on, no attempt used). Details: <file>. Fix it, push (no force-push), wait for CI, then write result.md again as your last step." Same delivery rules as an answer. Log it, tell the user one line. |
+| merge.sh: `gave-up <n> <pr> <kind> <summary>` | Tell the user the PR and the reason, send a `PushNotification`, add `<n>` to `handled.txt`. Keep the session and the worktree. |
+| merge.sh: `merge-failed` / `unknown` | Tell the user the line and leave the PR open (`unknown … prs.tsv is locked`: another `merge.sh` still runs; run it again after). The watcher tries again when the verdict changes, or every 10 minutes while the gate passes. |
+| `gate <n> <id> <pr> <verdict>` | Run `merge.sh` for that PR and handle its line. Several in one batch: one after the other, never in parallel. |
 | `finished <n> <id> status: stopped|failed <reason>` | Log it, add `<n>` to `handled.txt`, keep the worktree, and tell the user the reason and `claude attach <id>`. Don't retry on your own. |
 | `needs-input <n> <id> permission` | A permission prompt. **Never answer it.** Run `pending.sh <id>` for what is asked, and take why from the worker's notes (tail of `<git-common-dir>/implement-issue/<n>/log.md` or `plan.md`). Tell the user in one line: `#n needs permission: <what> (<why>) — claude attach <id>`, and send a `PushNotification`. The slot stays busy. |
 | `needs-input <n> <id> question` | The worker asked in plain text (a `QUESTION:` message) and ended its turn. Run `pending.sh <id>`. If `answers.tsv` already has this question (same meaning) for this session, don't answer again: escalate as for `still-blocked`. Otherwise answer it, see **Answering a question** below. |
@@ -161,19 +177,25 @@ event, then the `status.sh` output (the table, with the queue line under it). Bu
 status from `status.sh` only, never from logs.
 
 After handling the events, decide whether to keep going:
-- **Keep looping** while any session is active, or any issue is `ready`, or any
-  `blocked` issue waits only on issues that have an open PR from this run. The user
-  merging those PRs is what unblocks the next wave. The watcher re-checks the backlog
-  every 5 minutes, so newly unblocked issues show up as `ready` on their own.
-- When the only thing left is waiting for merges, say so once, with the PRs to
-  merge and what each one unblocks. Don't repeat it on every event.
+- **Keep looping** while any session is active, or any issue is `ready`, or any PR
+  of this run is waiting, held or sent back (`prs.tsv`), or any `blocked` issue waits only
+  on issues that have an open PR from this run. Merging those PRs is what unblocks
+  the next wave. The watcher re-checks the backlog every 5 minutes, so newly
+  unblocked issues show up as `ready` on their own.
+- When the only thing left needs the user, say so once, with the PRs and what each
+  one unblocks: with `--no-merge`, the PRs to merge; otherwise, PRs waiting for a
+  review (`waiting for review`) or blocked by GitHub, held and given-up PRs that
+  blocked issues wait on. Don't repeat it on every event. Keep watching: a PR the
+  user approves or marks ready is still merged. If the user stops the run, the PRs
+  still waiting stay open for them.
 - **Stop** when no session is active, nothing is `ready`, and nothing blocked can
   ever unblock from this run (its blockers failed, are excluded, or are outside the
   queue and not moving). Then go to Finish.
 
 Rules:
-- **Never** merge a PR, close or edit an issue, or push. The sessions open the PRs.
-  The user merges.
+- Merge only through `merge.sh`, which merges only after the gate passes, and never
+  with `--no-merge`. **Never** close or edit an issue, push, or force-push. The
+  sessions open and fix the PRs.
 - **Never** answer or approve a permission prompt, not by message and not by
   terminal keys. The user does it in `claude attach <id>`.
 - Answer a given question for a given worker at most once. If it asks again, or
@@ -192,7 +214,8 @@ Rules:
 ## Finish
 
 When the loop stops, or the user stops it, report:
-- a table of the issues: `#n | title | PR or reason | CI`;
+- a table of the issues: `#n | title | PR or reason | CI | merge state`;
+- the PRs you merged; the PRs you gave up on, each with its reason; held PRs (drafts);
 - what still waits and on which merges;
 - which issues failed or stopped, each with `claude attach <id>` and where its notes are;
 - worktrees left behind on purpose (`git worktree list`).
