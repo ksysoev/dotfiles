@@ -13,6 +13,10 @@
 # else which of plan.md / brief.md exist, else the agent state.
 # Last activity is the mtime of the session transcript, else of the newest
 # file in the notes dir. PR / CI is the newest PR that closes the issue.
+# Blocked on tells a permission prompt from a question, a worker still stuck
+# after an answer (watch.sh's still-blocked), and, for a worker that went on,
+# the newest answer recorded in <state-dir>/answers.tsv (by the coordinator
+# or relayed from the user).
 #
 # --if-changed: print and write nothing when the table (ignoring last activity)
 # and the queue line are the same as last time (<state-dir>/status.sig).
@@ -33,6 +37,7 @@ common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 titles="$state/titles.tsv"
+answers="$state/answers.tsv"
 projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 now="$(date +%s)"
 mkdir -p "$state"
@@ -161,10 +166,13 @@ while IFS=$'\t' read -r issue id reported _; do
   [ -z "${issue:-}" ] && continue
   rows=$((rows + 1))
   notes="$common/implement-issue/$issue"
-  row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0] | "\(.state // "gone")\t\(.sessionId // "")"' <<<"$agents")"
+  row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
+    | "\(.state // "gone")\t\(.waitingFor // "")\t\(.sessionId // "")"' <<<"$agents")"
   cur="${row%%$'\t'*}"
   [ "$agents_ok" -eq 0 ] && cur="?"
-  sid="${row#*$'\t'}"
+  sid="${row##*$'\t'}"
+  waiting="${row#*$'\t'}"
+  waiting="${waiting%$'\t'*}"
 
   phase=""
   result=""
@@ -215,12 +223,25 @@ while IFS=$'\t' read -r issue id reported _; do
     case "$result" in "status: stopped"* | "status: failed"*) blocked="see result.md" ;; esac
   elif [ "$cur" = "?" ]; then
     blocked="?"
+  elif [ "$cur" = "blocked" ] && [ "$reported" = "still-blocked" ]; then
+    blocked="still blocked after answer: claude attach $id"
+  elif [ "$cur" = "blocked" ] && [ "$waiting" = "permission prompt" ]; then
+    blocked="permission prompt: claude attach $id"
   elif [ "$cur" = "blocked" ]; then
     blocked="needs you: claude attach $id"
   elif [ "$reported" = "ended" ] || [ "$cur" = "failed" ] || [ "$cur" = "stopped" ] || [ "$cur" = "gone" ]; then
     blocked="ended ($cur) with no result: claude attach $id"
   elif [ "$reported" = "stalled" ]; then
     blocked="stalled: idle with no result"
+  else
+    last="$(awk -F'\t' -v id="$id" '$2 == id && $3 >= t {t = $3; by = $4} END {if (by != "") print by "\t" t}' \
+      "$answers" 2>/dev/null)"
+    if [ -n "$last" ]; then
+      by="${last%%$'\t'*}"
+      [ "$by" = "user" ] && by="you"
+      hm="$(date -r "${last#*$'\t'}" +%H:%M 2>/dev/null || date -d "@${last#*$'\t'}" +%H:%M)"
+      blocked="answered by $by $hm"
+    fi
   fi
 
   cells="$(cell "$(title "$issue")") | $id | $(cell "$phase" 50)"

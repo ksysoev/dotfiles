@@ -5,7 +5,14 @@
 # exits. Run it in the background; it is silent while nothing changes.
 #
 #   finished <issue> <session> <first line of result.md>
-#   needs-input <issue> <session>      the session is waiting for the user
+#   needs-input <issue> <session> <kind>
+#                                      the session is waiting for input; kind is
+#                                      permission (a permission prompt), question
+#                                      (it asked in plain text and ended its turn)
+#                                      or dialog (it used the question dialog)
+#   still-blocked <issue> <session>    still blocked ANSWER_WAIT_MIN minutes
+#                                      (default 10) after an answer was recorded
+#                                      in answers.tsv for this block
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
@@ -16,6 +23,7 @@
 # while it waits on a background job (CI), so idle alone is not "finished".
 #
 # Reported states are written back to sessions.tsv so an event is printed once.
+# Its last column is when the session went idle (done) or blocked, else "-".
 set -uo pipefail
 
 state="${1:?usage: watch.sh <state-dir> <owner/repo> <milestone> <parallel> [update-every-min]}"
@@ -28,7 +36,8 @@ case "$update_every" in
   '' | *[!0-9]* | ????*) ok=0 ;;
   *)
     update_every=$((10#$update_every))
-    [ "$update_every" -ge 5 ] && [ "$update_every" -le 30 ] && ok=1 || ok=0 ;;
+    [ "$update_every" -ge 5 ] && [ "$update_every" -le 30 ] && ok=1 || ok=0
+    ;;
 esac
 if [ "$ok" -ne 1 ]; then
   echo "update-every must be a whole number of minutes from 5 to 30 (got: $update_every)" >&2
@@ -38,12 +47,14 @@ fi
 POLL_SEC="${POLL_SEC:-30}"
 READY_EVERY_SEC="${READY_EVERY_SEC:-300}"
 STALL_MIN="${STALL_MIN:-20}"
+ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
 TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
+answers="$state/answers.tsv"
 touch "$sessions" "$handled"
 
 last_ready_check=0
@@ -58,7 +69,10 @@ while true; do
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
-    cur="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0].state // "gone"' <<<"$agents")"
+    row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
+      | "\(.state // "gone")\t\(.waitingFor // "")"' <<<"$agents")"
+    cur="${row%%$'\t'*}"
+    waiting="${row#*$'\t'}"
     result="$common/implement-issue/$issue/result.md"
     new="$reported"
 
@@ -70,19 +84,46 @@ while true; do
     else
       case "$cur" in
         blocked)
-          [ "$reported" != "needs-input" ] && events+=("needs-input $issue $id")
-          new="needs-input" since="-" ;;
+          case "$reported" in
+            needs-input)
+              [ "$since" = "-" ] && since="$now"
+              answered="$(awk -F'\t' -v id="$id" -v s="$since" \
+                '$2 == id && $3 >= s && $3 > m {m = $3} END {print m}' "$answers" 2>/dev/null)"
+              if [ -n "$answered" ] && [ $((now - answered)) -ge $((ANSWER_WAIT_MIN * 60)) ]; then
+                events+=("still-blocked $issue $id")
+                new="still-blocked"
+              fi
+              ;;
+            still-blocked) ;;
+            *)
+              case "$waiting" in
+                "permission prompt") kind="permission" ;;
+                "") kind="question" ;;
+                *) kind="dialog" ;;
+              esac
+              events+=("needs-input $issue $id $kind")
+              new="needs-input" since="$now"
+              ;;
+          esac
+          ;;
         failed | stopped | gone)
           [ "$reported" != "ended" ] && events+=("ended $issue $id $cur")
-          new="ended" ;;
+          new="ended"
+          ;;
         done)
+          # Leaving a block for idle starts the idle clock.
+          case "$reported" in
+            needs-input | still-blocked) new="working" since="$now" ;;
+          esac
           [ "$since" = "-" ] && since="$now"
           if [ $((now - since)) -ge $((STALL_MIN * 60)) ] && [ "$reported" != "stalled" ]; then
             events+=("stalled $issue $id")
             new="stalled"
-          fi ;;
+          fi
+          ;;
         *)
-          new="working" since="-" ;;
+          new="working" since="-"
+          ;;
       esac
     fi
 
@@ -94,7 +135,10 @@ while true; do
   free=$((parallel - active))
   if [ "$free" -gt 0 ] && [ $((now - last_ready_check)) -ge "$READY_EVERY_SEC" ]; then
     last_ready_check="$now"
-    taken="$(cut -f1 "$sessions"; cat "$handled")"
+    taken="$(
+      cut -f1 "$sessions"
+      cat "$handled"
+    )"
     ready="$("$here/backlog.sh" "$repo" "$milestone" 2>/dev/null |
       awk -F'\t' '$2 == "ready" {print $1}' |
       grep -vxF -f <(printf '%s\n' "$taken" | grep . || echo __none__) |
