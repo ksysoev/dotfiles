@@ -43,12 +43,13 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 
 | Script | Does |
 |---|---|
-| `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent) or `skipped` (a label like `question` or `wontfix`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
+| `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title  labels`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent), `skipped` (a label like `question` or `wontfix`), `needs-triage` or `needs-review` (labeled so; never started, detail: `follow-up of #n`, blockers, or `-`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
+| `issues.sh [--seed\|--full] <state> <repo> <milestone>` | Notices issues added, changed or removed in scope, against what the run has seen (`issues.tsv`), one line each: `new <n> <status> <detail>`, `changed <n> <status> <detail>`, `gone <n>` (unstarted) or `gone <n> <id>` (its worker is still active). Silent for issues the run started or set aside otherwise. A cheap check of open issue numbers and labels runs first; the full backlog query only when it changed. `--seed` prints the `backlog.sh` lines and seeds `issues.tsv` if it doesn't exist yet (a resume keeps it). The watcher runs it every 5 minutes; you run it only with `--seed`. |
 | `launch.sh <state> <repo> <issue> [rounds] [permission-mode]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, in the given permission mode (default `auto`), and records it in `sessions.tsv`. Prints the session id. Rounds may be `""`. The worker is told to ask questions in plain text, in a last message with a line starting with `QUESTION:`, and end its turn, never with the question dialog, so you can answer it with a message. |
-| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, `gate <n> <id> <pr> <verdict>` (a waiting or held PR's gate verdict changed, checked every minute), or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
+| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, `new`, `changed` and `gone` (from `issues.sh`, checked every 5 minutes even when every slot is busy), `gate <n> <id> <pr> <verdict>` (a waiting or held PR's gate verdict changed, checked every minute), or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
 | `pending.sh <id>` | What a blocked worker waits for: `kind: question\|dialog\|permission\|none\|unknown`, then up to 40 lines of text: the question (last message of the transcript; a long one keeps its start and end), or the prompt on its screen. A worker that ended its turn (`claude agents` shows blocked with no `waitingFor`, or done) counts as a question only when its last message has a `QUESTION:` line; otherwise its turn just ended and it is idle. |
 | `answer.sh <state> <n> <id> coordinator\|user` | Records in `answers.tsv` that an answer to the question on stdin was sent to the worker, by you or relayed from the user. Run it after every answer you send, with the question in a quoted heredoc (see **Answering a question**). |
-| `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI with its merge state from `prs.tsv`: `waiting for CI`, `waiting for review`, `blocked by GitHub`, `gate unknown`, `held: draft`, `sent back n/2`, `merge failed`, `gave up (<kind>)`, `merged`, blocked on), then a `queue:` line (ready, blocked, waiting for merge). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
+| `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI with its merge state from `prs.tsv`: `waiting for CI`, `waiting for review`, `blocked by GitHub`, `gate unknown`, `held: draft`, `sent back n/2`, `merge failed`, `gave up (<kind>)`, `merged`, blocked on), then a `queue:` line (ready, blocked, waiting for merge, needs triage, needs review, added this run). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
 | `gate.sh <repo> <pr>` | Read-only merge gate of a PR, one line: `pass <sha>`, `pending ci\|review\|mergeable\|blocked …`, `red <checks>`, `conflict <base>`, `behind <base>`, `changes-requested`, `draft`, `merged`, `closed` or `unknown <reason>`. Counts required checks, or all checks when none are required; a PR with no checks waits while its base branch has some (CI not started), for up to 15 minutes. Without review rules, a reviewer's latest review requesting changes counts. |
 | `merge.sh <state> <repo> <milestone> <n> <id> <pr>` | Runs the gate and acts on it, records it in `prs.tsv`, prints one line: `merged <n> <pr> <method> unblocks #a,#b\|-` (merged at the gated commit, remote branch deleted; `?` when the backlog can't be read; `- unblocks ?` when someone else merged it), `merge-failed`, `waiting` (`waiting <n> <pr> queued`: accepted into a merge queue or auto-merge, not merged yet; never asked to merge again, the watcher reports when it merges or fails), `held`, `fix <n> <pr> <kind> <k>/2 <file>` (details for the worker in `<file>`; its `result.md` is moved aside so the watcher sees it working again; `behind` uses no attempt), `gave-up <n> <pr> <kind> <summary>` (after 2 fixes) or `gave-up <n> <pr> closed -`, or `unknown` (recorded as waiting, retried by the watcher). The only way you merge. Run it for one PR at a time: it locks `prs.tsv` while reading and writing its row. |
 
@@ -74,6 +75,9 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    - `answers.tsv`: one row per answer sent to a worker (written by `answer.sh`, read it but don't edit it).
    - `prs.tsv`: merge state per PR (written by `merge.sh`, read it but don't edit it).
    - `status.sig`, `titles.tsv`: written by `status.sh`. Don't touch them.
+   - `issues.tsv`, `issues.sig`, `backlog.tsv`: the issues the run has seen, when
+     it last checked, and the last backlog read, written by `issues.sh`. Don't
+     touch them.
    If `STATE` already exists, this is a **resume**: compare `sessions.tsv` with
    `claude agents --json --all` and with what's on GitHub. Keep sessions that are
    still running. Treat issues that now have a PR as done; in merge mode, run `merge.sh`
@@ -98,10 +102,13 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 
 ## Phase 2: Build the queue and start
 
-1. Run `backlog.sh` and show the user the queue, compact:
+1. Run `issues.sh --seed "$STATE" <repo> "<milestone or empty>"` (it prints the
+   `backlog.sh` lines and remembers them, so the watcher announces only what changes
+   after) and show the user the queue, compact:
    - the counts per status;
    - the `ready` issues in the order they will start, and how many run at once;
    - `blocked` issues with their blockers, so the waves are visible;
+   - what waits for a person (`needs-triage`, `needs-review`) and is never started;
    - what is excluded and why (`has-pr`, `assigned`, `tracking`, `skipped`).
 2. Watch for problems that would make the loop do the wrong thing, and **Ask** only
    if you find one: a dependency cycle (blocked issues with nothing ready that leads to
@@ -142,6 +149,10 @@ Run exactly one watcher at a time.
 | `ended <n> <id> <state>` | It crashed or was stopped with no result. Log it, add `<n>` to `handled.txt`, keep the worktree, and report it. |
 | `stalled <n> <id>` | Idle for a long time with no result. Look at the tail of `claude logs <id>` (`| tail -40`) and at `<git-common-dir>/implement-issue/<n>/log.md`. If it is waiting for CI, leave it alone. Otherwise tell the user to attach. |
 | `ready <n> ...` | A slot is free and these issues can start: `launch.sh` each one, in the order given, with the same rounds and permission mode. |
+| `new <n> <status> <detail>` | An issue appeared in scope. Tell the user in one line, `#n added → <status>`, with the detail when it says something: `#31 added → ready`, `#32 added → needs triage (follow-up of #27)`, `#34 added → blocked by #31`. Nothing else: a ready one starts through a later `ready` event when a slot is free; `needs-triage` and `needs-review` are never started. |
+| `changed <n> <status> <detail>` | Its status changed (a label removed by hand, a blocker closed). One line: `#33 now ready`, `#33 now blocked by #31`, `#33 now needs review`. A ready one starts through `ready` as usual. |
+| `gone <n>` | Closed or moved out of the scope before any worker started it. One line, `#n closed or left the milestone: dropped from the queue`. It is no longer in the backlog, so nothing else to do. |
+| `gone <n> <id>` | The same for an issue a worker is on. Leave the worker alone and tell the user: `#n was closed or left the milestone; its worker keeps running (claude attach <id>)`. |
 | `tick` | Nothing happened for `<update-every>` minutes. Run `status.sh --if-changed`. If it prints nothing, say nothing (or one short line like `no change`). Otherwise post the table. |
 
 **Answering a question.** Gather the context: the question, `brief.md` and `plan.md`
