@@ -91,7 +91,7 @@ query($q: String!, $endCursor: String) {
       | (if ($lc | index("follow-up")) != null
          then (.body // "") as $body
          # (?i) and a look-behind do not mix in jq: the marker needs none.
-         | ([$body | scan("(?i)(?:follow[- ]?up (?:of|to|from|for)|found (?:in|while working on)|source):?\\s+(?:issue\\s+)?(?:" + $ref + ")")]
+         | ([$body | scan("(?i)(?:follow[- ]?up[- ](?:of|to|from|for)|found (?:in|while working on)|source):?\\s+(?:issue\\s+)?(?:" + $ref + ")")]
             + [$body | scan("(?<![\\w/])" + $ref) | select((map(select(. != null)) | .[0] | "#\(.)") as $b | $blockers | index($b) | not)]
            | map(map(select(. != null)) | .[0] | tonumber | select(. != $i.number)) | .[0])
          else null end) as $source
