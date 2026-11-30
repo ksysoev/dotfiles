@@ -4,7 +4,7 @@ description: Take a GitHub issue from requirements to a green pull request. Anal
 argument-hint: <issue-url-or-number> [review-rounds]
 arguments: [issue, rounds]
 disable-model-invocation: true
-allowed-tools: Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh run list *) Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git fetch *) Bash(git rev-parse *)
+allowed-tools: Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh run list *) Bash(gh issue create *) Bash(gh label list *) Bash(gh label create *) Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git fetch *) Bash(git rev-parse *)
 ---
 
 # Implement a GitHub issue end to end
@@ -26,7 +26,8 @@ when you are blocked.
   `package.json` scripts...) and recent commits. Where the repo says nothing, copy
   what the existing code and git history already do.
 - **The issue defines the scope.** Anything the issue doesn't ask for is out of scope:
-  refactors, renames, unrelated fixes. Write it down as a follow-up instead.
+  refactors, renames, unrelated fixes. If it is a real problem, write it down in
+  `follow-ups.md` instead; Phase 7 files it as a GitHub issue.
 - **Evidence over assertion.** Never say something works without running the check
   that proves it. Report failures with their output.
 - **Never** merge the PR, force-push to the default branch, skip hooks (`--no-verify`)
@@ -53,7 +54,7 @@ Read that file the first time you delegate. This skill's files are in
 | Checking review findings | read-only subagent | reading code to confirm or refute claims |
 | Manual verification | tester subagent | tmux captures and app logs are very verbose |
 | CI failure diagnosis | subagent | CI logs are long |
-| git, `gh pr create`, quick status checks | main | small output, needs the decisions |
+| git, filing follow-ups, `gh pr create`, quick status checks | main | small output, needs the decisions |
 
 Rules for delegating:
 - **Pass notes through files, not through long prompts.** Keep the shared state in a
@@ -68,6 +69,10 @@ Rules for delegating:
     with the phase it belongs to (`Phase 4: implement`, `Review round 2`, `Manual
     verification`, `PR`, `CI`), as a heading or a `- ` line: `/work-backlog` reads the
     phase from the last entry.
+  - `follow-ups.md`: real out-of-scope problems found along the way, one `##` entry
+    each: a title naming the concern, the problem, where it is (module or function)
+    and why it is out of scope. Only real problems: not speculative ideas, and not
+    what the issue deliberately leaves out. Phase 7 files each entry as an issue.
 - **One writer at a time.** Only one subagent edits the working tree at a time.
   Read-only subagents may run in parallel.
 - **Bounded reports.** Every brief asks for a short structured report (under ~40 lines):
@@ -102,7 +107,8 @@ Rules for delegating:
    and the repo's commands for checking and running the project.
 3. Write `brief.md`: goal (one or two sentences), acceptance criteria (concrete and
    checkable; mark the ones you inferred), out of scope, assumptions, open questions,
-   and the check/run commands.
+   and the check/run commands. A real problem that the exploration turned up outside
+   the issue's scope goes into `follow-ups.md`.
 4. **Ask** only when an open question would change the design or the user-facing
    behavior and neither the issue nor the code answers it. Ask everything in one go,
    each question with your recommended answer. For small ambiguities, pick the
@@ -115,6 +121,8 @@ will be proven (which tests, which manual check) and the risks. Make it concrete
 enough that an implementer starting from zero can follow it without guessing.
 Prefer the smallest change that meets the criteria and fits the existing design.
 If the issue is too big for one reviewable PR, propose a split and **Ask**.
+Real problems you notice while planning that the issue doesn't ask you to fix go
+into `follow-ups.md`.
 
 End the plan with the size of the change and the review rounds it gets (see below).
 
@@ -170,7 +178,7 @@ the final report that the budget ran out.
    - **Valid, in scope**: a real problem in code this branch adds or changes, or one
      that blocks an acceptance criterion. Fix it.
    - **Valid, out of scope**: real, but it was there before or the issue doesn't ask
-     for it. Add it to the follow-ups.
+     for it. Add it to `follow-ups.md`.
    - **Invalid**: wrong, already handled or speculative, with a one-line reason.
    If there are only one or two findings, check them yourself instead.
 3. **Decide** in the main context. The checker suggests; you decide, using the scope
@@ -202,14 +210,46 @@ service), say so plainly and describe what a human should check.
 1. Make sure the branch is pushed and up to date with the default branch. If the
    default branch has moved and it conflicts, rebase or merge as the repo prefers,
    then check again.
-2. Open the PR with `gh pr create`, written from `brief.md`, `plan.md` and `log.md`.
+2. **File the follow-ups.** The work is committed, the PR doesn't exist yet. If
+   `follow-ups.md` is missing or empty, file nothing and go on. Otherwise, for the
+   source issue `<n>`:
+   - Get its milestone: `gh issue view <n> --json milestone -q '.milestone.title // ""'`.
+     Empty means none.
+   - Make sure the labels exist: `gh label list --limit 1000 --json name -q '.[].name'`,
+     then for each of `follow-up` and `needs-triage` that's missing,
+     `gh label create follow-up --color c5def5 --description "Found while working on another issue"`
+     or `gh label create needs-triage --color fbca04 --description "Not triaged yet"`.
+   - For each entry, write its body to `$NOTES/follow-up-<k>.md`:
+
+     ```markdown
+     <the problem>
+
+     **Where:** <module or function>
+     **Why it's out of scope:** <reason>
+
+     Follow-up from #<n>
+
+     <!-- follow-up-of: #<n> -->
+     ```
+
+     and file it: `gh issue create --title "<title naming the concern>" --body-file
+     "$NOTES/follow-up-<k>.md" --label follow-up --label needs-triage`, plus
+     `--milestone "<milestone>"` only when the source issue has one.
+   - Note each new issue number next to its entry in `follow-ups.md`, and add a
+     `- PR: follow-ups filed: #a, #b` line to `log.md`. If filing one fails, keep
+     it as plain text in the PR's Follow-ups section and say so in the report.
+
+   Don't search for duplicates: triage in `/work-backlog` does that, and outside it
+   the follow-ups wait in `needs-triage` for the user.
+3. Open the PR with `gh pr create`, written from `brief.md`, `plan.md` and `log.md`.
    Fill the repo's PR template if there is one. Otherwise include:
    - **Summary**: what changed and why, in a few sentences.
    - `Closes #<issue>` (or the repo's linking convention).
    - **Implementation notes**: the approach and the assumptions you made.
    - **Testing**: the automated checks and manual steps, with what you saw.
    - **Review**: a short summary of the review rounds (how many ran out of the budget, and why that budget).
-   - **Follow-ups**: valid out-of-scope findings, if any.
+   - **Follow-ups**: the issues filed in step 2, one line each (`- #31: <title>`), so
+     GitHub links them both ways. Leave the section out when none were filed.
    Use a draft PR only if the repo or the user asks for one.
 
 ## Phase 8: Get CI green
@@ -232,7 +272,7 @@ Report to the user briefly:
 - How each acceptance criterion is met and proven.
 - The review budget chosen and why, then what the rounds found, fixed and rejected.
 - What manual verification showed.
-- Assumptions, follow-ups and anything you couldn't verify.
+- Assumptions, the follow-up issues filed and anything you couldn't verify.
 
 As the very last step, write the same report to `$NOTES/result.md`, whose first
 line is exactly one of these, so a caller such as `/work-backlog` can read the outcome:
@@ -240,6 +280,9 @@ line is exactly one of these, so a caller such as `/work-backlog` can read the o
 - `status: pr-open <pr-url> ci=<green|red|pending>`
 - `status: stopped <one-line reason>` (blocked, needs a decision, or split proposed)
 - `status: failed <one-line reason>`
+
+The second line lists the follow-up issues filed in Phase 7, as
+`follow-ups: #31,#32`, or `follow-ups: -` when none were filed. Then the report.
 
 Write it only once you are done. Don't write it while CI is still running in the background.
 
