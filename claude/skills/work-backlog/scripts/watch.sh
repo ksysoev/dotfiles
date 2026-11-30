@@ -19,6 +19,14 @@
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
+#                                      (checked every READY_EVERY_SEC, default 300)
+#   new <issue> <status> <detail>      an issue appeared in scope
+#   changed <issue> <status> <detail>  an issue's backlog status changed
+#   gone <issue> [<session>]           an issue was closed or left the milestone;
+#                                      the session when its worker is still active
+#                                      (new, changed and gone come from issues.sh,
+#                                      every ISSUES_EVERY_SEC, default 300, even
+#                                      when every slot is busy; see its header)
 #   gate <issue> <session> <pr> <verdict>
 #                                      a PR that merge.sh left waiting or held
 #                                      (prs.tsv) has a new gate.sh verdict;
@@ -252,15 +260,28 @@ while true; do
   done <"$sessions"
   mv "$tmp" "$sessions"
 
+  # New, changed and gone issues. The ready check reads the backlog through
+  # issues.sh too (--full), so it is queried once.
   free=$((parallel - active))
+  due_ready=0
   if [ "$free" -gt 0 ] && [ $((now - last_ready_check)) -ge "$READY_EVERY_SEC" ]; then
+    due_ready=1
     last_ready_check="$now"
+    changes="$("$here/issues.sh" --full "$state" "$repo" "$milestone" 2>/dev/null)"
+  else
+    changes="$("$here/issues.sh" "$state" "$repo" "$milestone" 2>/dev/null)"
+  fi
+  issues_ok=$?
+  while IFS= read -r line; do
+    [ -n "$line" ] && events+=("$line")
+  done <<<"$changes"
+
+  if [ "$due_ready" -eq 1 ] && [ "$issues_ok" -eq 0 ]; then
     taken="$(
       cut -f1 "$sessions"
       cat "$handled"
     )"
-    ready="$("$here/backlog.sh" "$repo" "$milestone" 2>/dev/null |
-      awk -F'\t' '$2 == "ready" {print $1}' |
+    ready="$(awk -F'\t' '$2 == "ready" {print $1}' "$state/backlog.tsv" 2>/dev/null |
       grep -vxF -f <(printf '%s\n' "$taken" | grep . || echo __none__) |
       head -n "$free" | tr '\n' ' ')"
     [ -n "${ready// /}" ] && events+=("ready ${ready% }")

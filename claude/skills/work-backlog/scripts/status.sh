@@ -6,7 +6,11 @@
 # <state-dir>/status.md:
 #
 #   | # | Issue | Session | Phase | Last activity | PR / CI | Blocked on |
-#   queue: 2 ready · 1 blocked (#9 ← #12) · 1 waiting for merge (#7)
+#   queue: 2 ready · 1 blocked (#9 ← #12) · 1 waiting for merge (#7) · 1 needs triage · 0 needs review · 2 added this run
+#
+# needs triage and needs review count the backlog issues with that status
+# that the run hasn't started; added this run counts the issues issues.sh saw
+# appear during the run (<state-dir>/issues.tsv), gone ones included.
 #
 # Phase comes from the worker's notes (<git-common-dir>/implement-issue/<n>/):
 # the first line of result.md, else the last log.md entry that names a phase,
@@ -294,6 +298,9 @@ done < <(cat "$sessions" 2>/dev/null)
 
 [ "$rows" -eq 0 ] && echo "(no workers yet)" >>"$out"
 
+# Issues issues.sh saw appear during the run (origin new in issues.tsv).
+added="$(awk -F'\t' '$6 == "new" {n++} END {print n + 0}' "$state/issues.tsv" 2>/dev/null)"
+[ -n "$added" ] || added=0
 if [ "$backlog_ok" -ne 0 ]; then
   queue="queue: unavailable"
 else
@@ -311,13 +318,16 @@ else
         else if (blocked == 6) b = b ", …"
       }
       $2 == "has-pr" { waiting++; w = w (w == "" ? "" : ", ") "#" $1 }
+      $2 == "needs-triage" && !($1 in taken) { triage++ }
+      $2 == "needs-review" && !($1 in taken) { review++ }
       END {
         line = "queue: " (ready + 0) " ready · " (blocked + 0) " blocked"
         if (b != "") line = line " (" b ")"
         line = line " · " (waiting + 0) " waiting for merge"
         if (w != "") line = line " (" w ")"
+        line = line " · " (triage + 0) " needs triage · " (review + 0) " needs review · " (added + 0) " added this run"
         print line
-      }' - <(printf '%s\n' "$backlog")
+      }' added="$added" - <(printf '%s\n' "$backlog")
   )"
 fi
 echo "$queue" >>"$out"
