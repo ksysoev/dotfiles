@@ -9,8 +9,9 @@
 #   check <min>  checks an --idle-exit value: a whole number of minutes from
 #                0 to 720. Prints nothing; exit 2 with the valid range if not.
 #   start <min>  starts the timer for <min> minutes, a whole number from 1 to
-#                720, and prints "idle <m> min left". A timer that already runs
-#                keeps its deadline, so calling it after every batch is safe.
+#                720, and prints "idle started <min>". A timer that already runs
+#                keeps its deadline and prints "idle running <m>" (minutes left),
+#                so calling it after every batch is safe.
 #   stop         clears the timer (a worker was started, or the run resumes).
 #                Prints nothing.
 #   left         prints the whole minutes left, rounded up (0 once it ran out),
@@ -67,12 +68,13 @@ case "$action" in
     # 0 means no wait: the coordinator finishes instead of starting a timer.
     min="$(valid_min "${3:-}" 1)" || exit 2
     until="$(deadline)"
-    if [ -z "$until" ]; then
-      until=$(($(date +%s) + min * 60))
-      mkdir -p "$state"
-      echo "$until" >"$file"
+    if [ -n "$until" ]; then
+      echo "idle running $(left_min "$until")"
+      exit 0
     fi
-    echo "idle $(left_min "$until") min left"
+    mkdir -p "$state"
+    echo $(($(date +%s) + min * 60)) >"$file"
+    echo "idle started $min"
     ;;
   stop)
     rm -f "$file"
