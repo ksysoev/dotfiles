@@ -12,6 +12,8 @@
 #                                      run never started it
 #   gone <issue> <session>             the same for an issue whose worker is
 #                                      still active (not finished or ended)
+#                                      and whose PR merge.sh doesn't track
+#                                      (prs.tsv)
 #
 # Issues the run started (sessions.tsv) or set aside (handled.txt) get no new
 # or changed lines, and no gone line once their worker is finished or ended:
@@ -49,7 +51,9 @@
 # it exits 2, and the next due check reads both again. After MAX_MISSES
 # (default 3) such reads in a row the backlog is trusted as it is, so a gap
 # that never closes (the search API stops at 1000 results) can't stop the
-# watch.
+# watch; it is then read on every due check until the two agree. A --seed
+# on a resume stores no signature either, so the watcher's first check
+# announces what changed while the run was down.
 #
 # Without issues.tsv (a watcher started without --seed), the first full read
 # seeds it silently. When a gh call fails it says so on stderr and exits 1.
@@ -116,21 +120,31 @@ fi
 
 # backlog.sh columns: number, status, detail, title, labels.
 full="$(printf '%s\n' "$backlog" | awk -F'\t' 'NF {print $1 "\t" $5}' | sort)"
-consistent=1
+consistent=1 save_as="$sig"
 if [ "$full" != "$cheap" ]; then
   misses=$((misses + 1))
-  # A gap that never closes (the search API stops at 1000 results) must not
-  # stop the watch for good: after MAX_MISSES reads in a row, trust the backlog.
-  [ "$misses" -lt "$MAX_MISSES" ] && consistent=0
-fi
-if [ "$consistent" -eq 1 ]; then
-  save_sig "$sig" 0
+  if [ "$misses" -lt "$MAX_MISSES" ]; then
+    consistent=0
+    # Keep the old signature, so the next due check reads both again.
+    save_as="$old_sig"
+  else
+    # A gap that never closes (the search API stops at 1000 results) must
+    # not stop the watch for good: after MAX_MISSES reads in a row, trust
+    # the backlog. Saving no signature keeps every due check reading it
+    # until the two agree, so what the search adds later is still seen.
+    save_as=""
+  fi
 else
-  # Keep the old signature, so the next due check reads both again.
-  save_sig "$old_sig" "$misses"
+  misses=0
 fi
 
-if [ "$mode" = "seed" ] || { [ "$mode" = "full" ] && [ "$consistent" -eq 1 ]; }; then
+# Not consistent yet: no events, and the watcher doesn't trust this read.
+# Only --seed goes on, because it shows the queue.
+if [ "$consistent" -eq 0 ] && [ "$mode" != "seed" ]; then
+  save_sig "$save_as" "$misses"
+  exit 2
+fi
+if [ -n "$mode" ]; then
   tmp="$(mktemp "$state/backlog.XXXXXX")"
   printf '%s\n' "$backlog" | grep . >"$tmp"
   mv "$tmp" "$state/backlog.tsv"
@@ -142,12 +156,18 @@ if [ ! -e "$seen" ]; then
   printf '%s\n' "$backlog" | awk -F'\t' -v now="$now" \
     'NF {print $1 "\t" $2 "\t" $3 "\t" $5 "\t" now "\tseed"}' >"$tmp"
   mv "$tmp" "$seen"
+  # A lagging --seed read: no signature, so the next check reads it again.
+  [ "$consistent" -eq 1 ] || save_as=""
+  save_sig "$save_as" "$misses"
   exit 0
 fi
-# --seed on a resume keeps what the run already knew; the watcher reports the rest.
-[ "$mode" = "seed" ] && exit 0
-# Not consistent yet: no events, and the watcher doesn't trust this read.
-[ "$consistent" -eq 1 ] || exit 2
+if [ "$mode" = "seed" ]; then
+  # A resume keeps what the run already knew. No signature, so the
+  # watcher's first check compares it with the backlog and announces
+  # what changed while the run was down.
+  save_sig "" "$misses"
+  exit 0
+fi
 
 tmp="$(mktemp "$state/issues.XXXXXX")"
 events="$(
@@ -158,7 +178,10 @@ events="$(
       if ($1 != "") { taken[$1] = ($3 == "finished" || $3 == "ended") ? "-" : $2 }
       next
     }
-    FILENAME == ARGV[3] {
+    # prs.tsv: its PR is in the merge pipeline, so a merge closing the
+    # issue (a merge queue, say) is no news.
+    FILENAME == ARGV[3] { if ($1 != "") taken[$1] = "-"; next }
+    FILENAME == ARGV[4] {
       if ($1 == "") next
       order[++n] = $1
       status[$1] = $2; detail[$1] = $3; labels[$1] = $4; first[$1] = $5; origin[$1] = $6
@@ -190,12 +213,12 @@ events="$(
         }
         print k, status[k], detail[k], labels[k], first[k], origin[k] > out
       }
-    }' <(cat "$handled" 2>/dev/null) <(cat "$sessions" 2>/dev/null) "$seen" - <<<"$backlog"
+    }' <(cat "$handled" 2>/dev/null) <(cat "$sessions" 2>/dev/null) <(cat "$state/prs.tsv" 2>/dev/null) "$seen" - <<<"$backlog"
 )" || {
   rm -f "$tmp"
   exit 1
 }
 mv "$tmp" "$seen"
-printf '%s\t%s\n' "$now" "$sig" >"$sigfile"
+save_sig "$save_as" "$misses"
 [ -n "$events" ] && printf '%s\n' "$events" | sed 's/\t/ /g'
 exit 0

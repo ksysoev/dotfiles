@@ -84,14 +84,15 @@ query($q: String!, $endCursor: String) {
       | ($labels | skiplabel) as $skip
       | ($labels | map(ascii_downcase)) as $lc
       # The source of a follow-up: the issue a "follow-up of/to/from #n" or
-      # "found in #n" names, else the first issue the body refers to.
+      # "found in #n" names, else the first issue the body refers to that
+      # is not one of its blockers.
       | ($repo | gsub("\\."; "\\.")) as $repo_re
       | "#([0-9]+)|github\\.com/\($repo_re)/issues/([0-9]+)" as $ref
       | (if ($lc | index("follow-up")) != null
          then (.body // "") as $body
          # (?i) and a look-behind do not mix in jq: the marker needs none.
          | ([$body | scan("(?i)(?:follow[- ]?up (?:of|to|from|for)|found (?:in|while working on)|source):?\\s+(?:issue\\s+)?(?:" + $ref + ")")]
-            + [$body | scan("(?<![\\w/])" + $ref)]
+            + [$body | scan("(?<![\\w/])" + $ref) | select((map(select(. != null)) | .[0] | "#\(.)") as $b | $blockers | index($b) | not)]
            | map(map(select(. != null)) | .[0] | tonumber | select(. != $i.number)) | .[0])
          else null end) as $source
       | ([if $source != null then "follow-up of #\($source)" else empty end,
