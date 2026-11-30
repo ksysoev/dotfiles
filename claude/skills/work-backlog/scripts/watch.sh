@@ -31,6 +31,8 @@
 #                                      a PR that merge.sh left waiting or held
 #                                      (prs.tsv) has a new gate.sh verdict;
 #                                      checked every GATE_EVERY_SEC (default 60)
+#   idle-exit                          the --idle-exit timer (<state-dir>/idle.until,
+#                                      set by idle.sh) ran out, with no other event
 #   tick                               update-every minutes (default 10) passed with no other event
 #
 # A new block prints needs-input again: when the kind changes, or when the
@@ -314,6 +316,10 @@ while true; do
 
   if [ "${#events[@]}" -gt 0 ]; then
     printf '%s\n' "${events[@]}"
+    exit 0
+  fi
+  if "$here/idle.sh" "$state" left 2>/dev/null | grep -qx 0; then
+    echo "idle-exit"
     exit 0
   fi
   if [ $((now - started)) -ge "$TICK_SEC" ]; then

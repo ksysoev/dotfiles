@@ -1,7 +1,7 @@
 ---
 name: work-backlog
 description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. The coordinator triages `needs-triage` issues (worker follow-ups and filed ones) with a read-only subagent, merges each PR once it passes the merge gate (checks green, no conflicts, not a draft, no changes requested) and sends failures back to the worker, so blocked issues start when their blockers merge. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
-argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>] [--permission-mode <mode>] [--no-merge]"
+argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>] [--idle-exit <min>] [--permission-mode <mode>] [--no-merge]"
 disable-model-invocation: true
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh repo view *) Bash(gh api repos/*/milestones*) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *) Agent Read SendMessage ListAgents AskUserQuestion PushNotification
 ---
@@ -25,6 +25,12 @@ Parse them:
 - **`--update-every <min>`**: how often to post the status table when nothing else
   happens. Default `10`. Whole minutes from `5` to `30`. Outside that range, stop and
   tell the user the valid range. Don't clamp it.
+- **`--idle-exit <min>`**: how long to keep watching for new issues once the queue
+  has drained, before going to Finish. Default `0`: finish right away, as without it.
+  Whole minutes from `0` to `720` (12 hours). Check it now, before anything else, with
+  `${CLAUDE_SKILL_DIR}/scripts/idle.sh - check <min>` (`check` ignores the state
+  directory): on exit 2, stop and tell the user its message (the valid range). Don't
+  clamp it. See **Stop** in Phase 3.
 - **`--permission-mode <mode>`**: the permission mode of each worker session. Default
   `auto`. One of `auto`, `manual`, `acceptEdits`, `dontAsk`. Anything else (including
   `bypassPermissions` and `plan`), stop and tell the user the valid values. Don't
@@ -46,7 +52,8 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 | `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title  labels`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent), `skipped` (a label like `question` or `wontfix`), `needs-triage` (you triage it, see **Triage**) or `needs-review` (waits for the user), neither ever started (detail: `follow-up of #n`, blockers, or `-`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
 | `issues.sh [--seed\|--full] <state> <repo> <milestone>` | Notices issues added, changed or removed in scope, against what the run has seen (`issues.tsv`), one line each: `new <n> <status> <detail>`, `changed <n> <status> <detail>`, `gone <n>` (unstarted) or `gone <n> <id>` (its worker is still active). Silent for issues the run started or set aside otherwise. A cheap check of open issue numbers and labels runs first; the full backlog query only when it changed. `--seed` prints the `backlog.sh` lines and seeds `issues.tsv` if it doesn't exist yet (a resume keeps it). The watcher runs it every 5 minutes; you run it with `--seed` at the start, and with `--full` after a worker filed follow-ups (see **Triage**). |
 | `launch.sh <state> <repo> <issue> [rounds] [permission-mode]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, in the given permission mode (default `auto`), and records it in `sessions.tsv`. Prints the session id. Rounds may be `""`. The worker is told to ask questions in plain text, in a last message with a line starting with `QUESTION:`, and end its turn, never with the question dialog, so you can answer it with a message. |
-| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, `new`, `changed` and `gone` (from `issues.sh`, checked every 5 minutes even when every slot is busy), `gate <n> <id> <pr> <verdict>` (a waiting or held PR's gate verdict changed, checked every minute), or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
+| `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, `new`, `changed` and `gone` (from `issues.sh`, checked every 5 minutes even when every slot is busy), `gate <n> <id> <pr> <verdict>` (a waiting or held PR's gate verdict changed, checked every minute), `idle-exit` (the `--idle-exit` timer ran out, with no other event), or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
+| `idle.sh <state> check <min>\|start <min>\|stop\|left` | The `--idle-exit` timer, kept in `idle.until` so it outlives each watcher. `check` validates an `--idle-exit` value (0 to 720), silent when valid. `start` starts it for `<min>` minutes and prints `idle started <m>`, or, when it already runs, keeps its deadline and prints `idle running <m>` (minutes left); `stop` clears it; `left` prints the minutes left (exit 1 when none runs). Exit 2 with the valid range for a bad `<min>`. |
 | `pending.sh <id>` | What a blocked worker waits for: `kind: question\|dialog\|permission\|none\|unknown`, then up to 40 lines of text: the question (last message of the transcript; a long one keeps its start and end), or the prompt on its screen. A worker that ended its turn (`claude agents` shows blocked with no `waitingFor`, or done) counts as a question only when its last message has a `QUESTION:` line; otherwise its turn just ended and it is idle. |
 | `answer.sh <state> <n> <id> coordinator\|user` | Records in `answers.tsv` that an answer to the question on stdin was sent to the worker, by you or relayed from the user. Run it after every answer you send, with the question in a quoted heredoc (see **Answering a question**). |
 | `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI with its merge state from `prs.tsv`: `waiting for CI`, `waiting for review`, `blocked by GitHub`, `gate unknown`, `held: draft`, `sent back n/2`, `merge failed`, `gave up (<kind>)`, `merged`, blocked on), then a `queue:` line (ready, blocked, waiting for merge, needs triage, needs review, added this run). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
@@ -77,6 +84,7 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    - `prs.tsv`: merge state per PR (written by `merge.sh`, read it but don't edit it).
    - `triage.tsv`: one row per triage verdict applied, `<n> <epoch> <accept|duplicate|review> <m or -> <reason or question>` (written by `triage.sh`, read it but don't edit it).
    - `status.sig`, `titles.tsv`: written by `status.sh`. Don't touch them.
+   - `idle.until`: the `--idle-exit` deadline, written by `idle.sh`. Don't touch it.
    - `issues.tsv`, `issues.sig`, `backlog.tsv`: the issues the run has seen, when
      it last checked, and the last backlog read, written by `issues.sh`. Don't
      touch them.
@@ -85,8 +93,9 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    still running. Treat issues that now have a PR as done; in merge mode, run `merge.sh`
    for each finished `pr-open` worker with no `prs.tsv` row whose session still exists
    in `claude agents --json --all`. A PR whose session is gone (from an earlier
-   `--no-merge` run, say) is the user's: list those once. Tell the user what you
-   picked up, then run `status.sh` and post its table.
+   `--no-merge` run, say) is the user's: list those once. Run `idle.sh "$STATE" stop`
+   (the `--idle-exit` wait of an earlier run never carries over), tell the user what
+   you picked up, then run `status.sh` and post its table.
 4. **Preflight.** `claude agents --json` works, `gh auth status` is fine, and the
    `implement-issue` skill exists (`~/.claude/skills/implement-issue` or the
    project's `.claude/skills/`). If it is missing, stop.
@@ -132,6 +141,9 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    batch (see **Triage**). On a resume, the same for those still labeled so. The
    watcher keeps running meanwhile; the accepted ones reach it as `changed` and
    `ready` events.
+6. With `--idle-exit`, decide right away as at the end of a Phase 3 batch (**Keep
+   looping** / **Stop**): when nothing could start, the wait starts now, not at the
+   first `tick`.
 
 ## Phase 3: The loop
 
@@ -154,11 +166,12 @@ Run exactly one watcher at a time.
 | `still-blocked <n> <id>` | An answer was sent, but the worker is still blocked 10 minutes later. Don't answer again. Tell the user: `#n still stuck on "<question>" after my answer: claude attach <id>`, and send a `PushNotification`. |
 | `ended <n> <id> <state>` | It crashed or was stopped with no result. Log it, add `<n>` to `handled.txt`, keep the worktree, and report it. |
 | `stalled <n> <id>` | Idle for a long time with no result. Look at the tail of `claude logs <id>` (`| tail -40`) and at `<git-common-dir>/implement-issue/<n>/log.md`. If it is waiting for CI, leave it alone. Otherwise tell the user to attach. |
-| `ready <n> ...` | A slot is free and these issues can start: `launch.sh` each one, in the order given, with the same rounds and permission mode. |
+| `ready <n> ...` | A slot is free and these issues can start: `launch.sh` each one, in the order given, with the same rounds and permission mode. Then `idle.sh "$STATE" stop`: a started issue ends the `--idle-exit` wait, and the next one starts in full once the queue drains again. |
 | `new <n> <status> <detail>` | An issue appeared in scope. Tell the user in one line, `#n added → <status>`, with the detail when it says something: `#31 added → ready`, `#32 added → needs triage (follow-up of #27)`, `#34 added → blocked by #31`. A ready one starts through a later `ready` event when a slot is free. A `needs-triage` one joins this batch's triage (see **Triage**). `needs-review` is never started. |
 | `changed <n> <status> <detail>` | Its status changed (a label removed by hand, a blocker closed). One line: `#33 now ready`, `#33 now blocked by #31`, `#33 now needs review`. A ready one starts through `ready` as usual, also one whose `needs-review` the user removed. Now `needs-triage`: it joins this batch's triage. An issue you triaged comes back as `changed` (ready, blocked, needs-review) or `gone` (a duplicate): when that is the outcome `triage.tsv` records for it, say nothing. |
 | `gone <n>` | Closed or moved out of the scope before any worker started it. One line, `#n closed or left the milestone: dropped from the queue`. It is no longer in the backlog, so nothing else to do. Say nothing for an issue `triage.tsv` records as a duplicate: you already told the user. |
 | `gone <n> <id>` | The same for an issue a worker is on. Leave the worker alone and tell the user: `#n was closed or left the milestone; its worker keeps running (claude attach <id>)`. |
+| `idle-exit` | The `--idle-exit` timer ran out. Check **Stop** again: if it still holds, log `idle-exit: no new work for <min> min` and go to Finish. If it doesn't (an accepted issue is about to start, say), run `idle.sh "$STATE" stop` and keep looping. |
 | `tick` | Nothing happened for `<update-every>` minutes. Run `status.sh --if-changed`. If it prints nothing, say nothing (or one short line like `no change`). Otherwise post the table. |
 
 **Answering a question.** Gather the context: the question, `brief.md` and `plan.md`
@@ -242,7 +255,10 @@ run. When the user removes `needs-review` by hand, it routes the same way. Triag
 never sets type or area labels, never picks a milestone, and never closes an issue
 for not fitting the project's goals: only the user does that.
 
-After the events, triage the batch's `needs-triage` issues (see **Triage**). After a batch with any event other than `tick`, post the one-line message for each
+After the events, triage the batch's `needs-triage` issues (see **Triage**). With
+`--idle-exit`, then decide whether to keep going (below) and run the `idle.sh` call
+it asks for before posting anything, so the table shows the wait only when it runs.
+After a batch with any event other than `tick`, post the one-line message for each
 event, then the `status.sh` output (the table, with the queue line under it). Build the
 status from `status.sh` only, never from logs.
 
@@ -268,7 +284,22 @@ After handling the events, decide whether to keep going:
   for them, and running `/work-backlog` again picks up the reviewed issues.
 - **Stop** when no session is active, nothing is `ready`, and nothing blocked can
   ever unblock from this run (its blockers failed, are excluded, or are outside the
-  queue and not moving). Then go to Finish.
+  queue and not moving). Then:
+  - With `--idle-exit 0` (the default), go to Finish.
+  - Otherwise don't finish yet: run `idle.sh "$STATE" start <idle-exit>` and keep the
+    watcher running. When it prints `idle started <m>` (a new wait), log `idle:
+    watching for new issues for <m> min` and tell the user `queue empty · watching
+    for new issues (<m> min left)`. On `idle running <m>` (the wait goes on), say
+    nothing more about it: the status table shows the minutes left. Issues that
+    appear meanwhile come as `new` / `changed` events and are handled as usual: one
+    that becomes `ready` starts through a `ready` event, which stops the timer, so
+    the full wait starts again once that work drains. A new issue that waits for
+    triage, or one triage sends to `needs-review`, doesn't stop the timer. Ticks
+    follow the usual `tick` rule. When the timer runs out, the watcher prints
+    `idle-exit`.
+  - Whenever a batch ends with Stop no longer holding (triage accepted an issue
+    that waits to start, say), run `idle.sh "$STATE" stop` too, so the status table
+    doesn't show the wait while there is work.
 
 Rules:
 - Merge only through `merge.sh`, which merges only after the gate passes, and never
@@ -300,6 +331,9 @@ When the loop stops, or the user stops it, report:
 - the triaged issues from `triage.tsv`, by outcome: accepted (and whether they were
   started), duplicates (`#n → #m`, closed), waiting for review (each with its question);
 - what still waits and on which merges;
+- with `--idle-exit`: how long the run watched after the queue drained, and the
+  issues that started while it watched (from `log.md`), or that it ended with no
+  new work;
 - which issues failed or stopped, each with `claude attach <id>` and where its notes are;
 - worktrees left behind on purpose (`git worktree list`).
 
