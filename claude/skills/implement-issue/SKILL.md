@@ -211,7 +211,8 @@ service), say so plainly and describe what a human should check.
    default branch has moved and it conflicts, rebase or merge as the repo prefers,
    then check again.
 2. **File the follow-ups.** The work is committed, the PR doesn't exist yet. If
-   `follow-ups.md` is missing or empty, file nothing and go on. Otherwise, for the
+   `follow-ups.md` is missing or empty, file nothing and go on. Skip entries that
+   already have an issue number (filed by an earlier attempt). Otherwise, for the
    source issue `<n>`:
    - Get its milestone: `gh issue view <n> --json milestone -q '.milestone.title // ""'`.
      Empty means none.
@@ -219,6 +220,7 @@ service), say so plainly and describe what a human should check.
      then for each of `follow-up` and `needs-triage` that's missing,
      `gh label create follow-up --color c5def5 --description "Found while working on another issue"`
      or `gh label create needs-triage --color fbca04 --description "Not triaged yet"`.
+     An "already exists" error is fine: another worker created it first.
    - For each entry, write its body to `$NOTES/follow-up-<k>.md`:
 
      ```markdown
@@ -233,8 +235,11 @@ service), say so plainly and describe what a human should check.
      ```
 
      and file it: `gh issue create --title "<title naming the concern>" --body-file
-     "$NOTES/follow-up-<k>.md" --label follow-up --label needs-triage`, plus
-     `--milestone "<milestone>"` only when the source issue has one.
+     <notes-dir>/follow-up-<k>.md --label follow-up --label needs-triage`, plus
+     `--milestone "<milestone>"` only when the source issue has one. Write the notes
+     directory as its absolute path, not `$NOTES`: shell variables don't carry over
+     between commands, and a `NOTES=...;` prefix makes the command need a permission
+     prompt.
    - Note each new issue number next to its entry in `follow-ups.md`, and add a
      `- PR: follow-ups filed: #a, #b` line to `log.md`. If filing one fails, keep
      it as plain text in the PR's Follow-ups section and say so in the report.
@@ -249,7 +254,8 @@ service), say so plainly and describe what a human should check.
    - **Testing**: the automated checks and manual steps, with what you saw.
    - **Review**: a short summary of the review rounds (how many ran out of the budget, and why that budget).
    - **Follow-ups**: the issues filed in step 2, one line each (`- #31: <title>`), so
-     GitHub links them both ways. Leave the section out when none were filed.
+     GitHub links them both ways, plus any entry that failed to file, as plain text.
+     Leave the section out when `follow-ups.md` has no entries.
    Use a draft PR only if the repo or the user asks for one.
 
 ## Phase 8: Get CI green
@@ -283,6 +289,8 @@ line is exactly one of these, so a caller such as `/work-backlog` can read the o
 
 The second line lists the follow-up issues filed in Phase 7, as
 `follow-ups: #31,#32`, or `follow-ups: -` when none were filed. Then the report.
+A run that stops or fails before Phase 7 files nothing: list the entries of
+`follow-ups.md` in the report instead, so they aren't lost.
 
 Write it only once you are done. Don't write it while CI is still running in the background.
 
