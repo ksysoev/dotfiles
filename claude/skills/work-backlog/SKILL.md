@@ -250,18 +250,22 @@ After handling the events, decide whether to keep going:
 - **Keep looping** while any session is active, or any issue is `ready`, or any PR
   of this run is waiting, held or sent back (`prs.tsv`), or any `blocked` issue waits only
   on issues that have an open PR from this run, or an issue accepted in `triage.tsv`
-  hasn't started yet and isn't blocked outside the run, or a worker's `follow-ups:`
-  line names an issue that `issues.tsv` doesn't have yet (the search index lags;
-  the watcher's next check brings it). Decide on these from `triage.tsv` and
-  `issues.tsv`, not from a status table read before the triage. Merging those PRs is what unblocks
+  hasn't started yet and `issues.tsv` shows it `ready`, or `blocked` only on issues
+  of this run (not `gone`, `assigned`, `has-pr` or `skipped`), or a worker's
+  `follow-ups:` line names an issue that `issues.tsv` doesn't have yet (the search
+  index lags), for at most 15 minutes after that worker finished. Decide on these
+  from `triage.tsv` and `issues.tsv` after the watcher's next check, not from a
+  status table read before the triage. Merging those PRs is what unblocks
   the next wave. The watcher re-checks the backlog every 5 minutes, so newly
   unblocked issues show up as `ready` on their own.
 - When the only thing left needs the user, say so once, with the PRs and what each
   one unblocks: with `--no-merge`, the PRs to merge; otherwise, PRs waiting for a
   review (`waiting for review`) or blocked by GitHub, held and given-up PRs that
-  blocked issues wait on. Don't repeat it on every event. Keep watching: a PR the
-  user approves or marks ready is still merged. If the user stops the run, the PRs
-  still waiting stay open for them.
+  blocked issues wait on, and the issues triage sent to `needs-review` in this run
+  (`triage.tsv`), each with its question. Don't repeat it on every event. Keep watching: a PR the
+  user approves or marks ready is still merged, and an issue whose `needs-review` the
+  user removes is started. If the user stops the run, the PRs still waiting stay open
+  for them, and running `/work-backlog` again picks up the reviewed issues.
 - **Stop** when no session is active, nothing is `ready`, and nothing blocked can
   ever unblock from this run (its blockers failed, are excluded, or are outside the
   queue and not moving). Then go to Finish.
