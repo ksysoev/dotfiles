@@ -8,6 +8,7 @@
 #
 #   check <min>  checks an --idle-exit value: a whole number of minutes from
 #                0 to 720. Prints nothing; exit 2 with the valid range if not.
+#                It never reads <state-dir>, so "-" works before it is known.
 #   start <min>  starts the timer for <min> minutes, a whole number from 1 to
 #                720, and prints "idle started <min>". A timer that already runs
 #                keeps its deadline and prints "idle running <m>" (minutes left),

@@ -27,10 +27,10 @@ Parse them:
   tell the user the valid range. Don't clamp it.
 - **`--idle-exit <min>`**: how long to keep watching for new issues once the queue
   has drained, before going to Finish. Default `0`: finish right away, as without it.
-  Whole minutes from `0` to `720` (12 hours). Check it with `idle.sh "$STATE" check
-  <min>` as soon as `STATE` is known, before any resume action (Phase 1, step 3): on
-  exit 2, stop and tell the user its message (the valid range). Don't clamp it. See
-  **Stop** in Phase 3.
+  Whole minutes from `0` to `720` (12 hours). Check it now, before anything else, with
+  `${CLAUDE_SKILL_DIR}/scripts/idle.sh - check <min>` (`check` ignores the state
+  directory): on exit 2, stop and tell the user its message (the valid range). Don't
+  clamp it. See **Stop** in Phase 3.
 - **`--permission-mode <mode>`**: the permission mode of each worker session. Default
   `auto`. One of `auto`, `manual`, `acceptEdits`, `dontAsk`. Anything else (including
   `bypassPermissions` and `plan`), stop and tell the user the valid values. Don't
@@ -75,8 +75,6 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    or `gh issue list --milestone`). If it doesn't, list the open milestones and **Ask**.
 3. **State directory**, inside `.git` and never committed:
    `STATE="$(git rev-parse --path-format=absolute --git-common-dir)/work-backlog/<repo-slug>[-<milestone-slug>]"`.
-   Check `--idle-exit` right away (`idle.sh "$STATE" check <min>`), before anything
-   below touches a session or a PR.
    - `sessions.tsv`: one row per started issue (written by the scripts, read it but don't edit it).
    - `handled.txt`: issues never to start again in this run, one number per line.
    - `log.md`: one line per event and decision, written by you.
@@ -143,6 +141,9 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    batch (see **Triage**). On a resume, the same for those still labeled so. The
    watcher keeps running meanwhile; the accepted ones reach it as `changed` and
    `ready` events.
+6. With `--idle-exit`, decide right away as at the end of a Phase 3 batch (**Keep
+   looping** / **Stop**): when nothing could start, the wait starts now, not at the
+   first `tick`.
 
 ## Phase 3: The loop
 
@@ -254,7 +255,10 @@ run. When the user removes `needs-review` by hand, it routes the same way. Triag
 never sets type or area labels, never picks a milestone, and never closes an issue
 for not fitting the project's goals: only the user does that.
 
-After the events, triage the batch's `needs-triage` issues (see **Triage**). After a batch with any event other than `tick`, post the one-line message for each
+After the events, triage the batch's `needs-triage` issues (see **Triage**). With
+`--idle-exit`, then decide whether to keep going (below) and run the `idle.sh` call
+it asks for before posting anything, so the table shows the wait only when it runs.
+After a batch with any event other than `tick`, post the one-line message for each
 event, then the `status.sh` output (the table, with the queue line under it). Build the
 status from `status.sh` only, never from logs.
 
