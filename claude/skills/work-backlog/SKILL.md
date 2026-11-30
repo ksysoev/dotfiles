@@ -157,7 +157,7 @@ Run exactly one watcher at a time.
 | `ready <n> ...` | A slot is free and these issues can start: `launch.sh` each one, in the order given, with the same rounds and permission mode. |
 | `new <n> <status> <detail>` | An issue appeared in scope. Tell the user in one line, `#n added → <status>`, with the detail when it says something: `#31 added → ready`, `#32 added → needs triage (follow-up of #27)`, `#34 added → blocked by #31`. A ready one starts through a later `ready` event when a slot is free. A `needs-triage` one joins this batch's triage (see **Triage**). `needs-review` is never started. |
 | `changed <n> <status> <detail>` | Its status changed (a label removed by hand, a blocker closed). One line: `#33 now ready`, `#33 now blocked by #31`, `#33 now needs review`. A ready one starts through `ready` as usual, also one whose `needs-review` the user removed. Now `needs-triage`: it joins this batch's triage. An issue you triaged comes back as `changed` (ready, blocked, needs-review) or `gone` (a duplicate): when that is the outcome `triage.tsv` records for it, say nothing. |
-| `gone <n>` | Closed or moved out of the scope before any worker started it. One line, `#n closed or left the milestone: dropped from the queue`. It is no longer in the backlog, so nothing else to do. |
+| `gone <n>` | Closed or moved out of the scope before any worker started it. One line, `#n closed or left the milestone: dropped from the queue`. It is no longer in the backlog, so nothing else to do. Say nothing for an issue `triage.tsv` records as a duplicate: you already told the user. |
 | `gone <n> <id>` | The same for an issue a worker is on. Leave the worker alone and tell the user: `#n was closed or left the milestone; its worker keeps running (claude attach <id>)`. |
 | `tick` | Nothing happened for `<update-every>` minutes. Run `status.sh --if-changed`. If it prints nothing, say nothing (or one short line like `no change`). Otherwise post the table. |
 
@@ -193,16 +193,17 @@ worktree, `.claude/worktrees/issue-<n>`). Then:
 filed it as a follow-up or a person did. Triage runs once at the start or resume
 (Phase 2), on `new` and `changed` events with status `needs-triage`, and on a
 `finished` result with follow-ups. The issues of one batch are triaged together,
-so they are compared with each other too. Skip issues in `handled.txt` and issues
-`triage.tsv` already has a verdict for.
+so they are compared with each other too. Skip issues in `handled.txt`. An issue
+that already has a verdict comes back only when someone labels it `needs-triage`
+again or reopens it: triage it again.
 1. **Verdicts.** Start one read-only subagent (`Agent`, type `Explore`, a fresh
    context) for the batch, with [triage-brief.md](triage-brief.md) filled in as its
    whole prompt: the repo, the scope, this checkout's path and the batch (`<n>
    <detail>` per issue, as the event or `backlog.sh` gave it). It returns, per issue,
    `accept` with a reason, `duplicate <m>` with a reason and any new detail for #m,
    or `review` with a question for the user and a reason. Don't second-guess it
-   unless it contradicts itself (a duplicate of an issue it doesn't accept, an
-   unknown #m): then make that one `review`.
+   unless it contradicts itself (a duplicate of a batch issue it marks duplicate or
+   review, an unknown #m): then make that one `review`.
 2. **Apply** each verdict with `triage.sh`, accepts and reviews first, then
    duplicates (so an original from the same batch is already accepted). Pass the
    text in a quoted heredoc, like an answer, with an end marker that doesn't occur
@@ -222,9 +223,12 @@ so they are compared with each other too. Skip issues in `handled.txt` and issue
    Why: <reason>
    T_END_c41d
    ```
-   Exit 2 (refused) means the issue changed meanwhile (someone removed the label,
-   closed it or #m): log the line and drop that verdict. Exit 1: tell the user which
-   step failed; don't retry it on your own.
+   Exit 2 (refused): for a duplicate whose #m is closed, apply it as `review`
+   instead, asking whether the closed #m really covers it. Otherwise the issue
+   changed meanwhile (someone removed the label or closed it): log the line and
+   drop that verdict. Exit 1: a `gh` step failed and the issue may be left half
+   done (commented, still `needs-triage`). Tell the user the issue and the step,
+   and don't retry it on your own.
 3. **Log** each verdict in `log.md`: `triage #n: accept|duplicate of #m|review —
    <reason or question>`.
 4. **Tell the user** one line per verdict: `#31 accepted → ready` (or `→ blocked by
@@ -245,7 +249,11 @@ status from `status.sh` only, never from logs.
 After handling the events, decide whether to keep going:
 - **Keep looping** while any session is active, or any issue is `ready`, or any PR
   of this run is waiting, held or sent back (`prs.tsv`), or any `blocked` issue waits only
-  on issues that have an open PR from this run. Merging those PRs is what unblocks
+  on issues that have an open PR from this run, or an issue accepted in `triage.tsv`
+  hasn't started yet and isn't blocked outside the run, or a worker's `follow-ups:`
+  line names an issue that `issues.tsv` doesn't have yet (the search index lags;
+  the watcher's next check brings it). Decide on these from `triage.tsv` and
+  `issues.tsv`, not from a status table read before the triage. Merging those PRs is what unblocks
   the next wave. The watcher re-checks the backlog every 5 minutes, so newly
   unblocked issues show up as `ready` on their own.
 - When the only thing left needs the user, say so once, with the PRs and what each

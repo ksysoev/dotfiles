@@ -24,7 +24,8 @@
 # needs-triage, and for duplicate an <original> that is the issue itself or
 # isn't open. The comment text comes from stdin, so it never passes through
 # the shell. For duplicate, the lines after the first line that is exactly
-# "DETAIL:" are the detail for <original>; nothing after it means no detail.
+# "DETAIL:" are the detail for <original>; nothing (or just "-") after it
+# means no detail.
 #
 # On success it appends one row to <state-dir>/triage.tsv,
 #
@@ -83,6 +84,8 @@ if [ "$action" = "duplicate" ]; then
   detail="$(printf '%s\n' "$input" | awk 'found { print } $0 == "DETAIL:" { found = 1 }')"
 fi
 trimmed() { printf '%s' "$1" | tr -d ' \t\r\n'; }
+# A detail of just "-" means none, as the triage subagent reports it.
+[ "$(trimmed "$detail")" != "-" ] || detail=""
 [ -n "$(trimmed "$text")" ] || refuse "missing the comment text on stdin"
 
 # The issue must be open and still waiting for triage.

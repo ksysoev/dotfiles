@@ -21,15 +21,17 @@ the detail says `follow-up of #n` for a follow-up and lists any blockers):
 
 For each issue, read:
 - the issue itself, with its comments (`gh issue view <n> --comments`);
-- for a follow-up, its source issue and the source's PR (`gh pr list --search
-  "<source>" --state all`), to see what the worker found and why it left it out;
+- for a follow-up, its source issue and the source's PR (`gh pr list --state all
+  --search "<source> in:body"`, the one whose body says it closes #<source>), to
+  see what the worker found and why it left it out;
 - the milestone's description (`gh api repos/<owner/repo>/milestones?state=all`),
   when the issue is in one;
 - the project's goals: `README.md`, `CLAUDE.md`, `AGENTS.md` and `docs/` in the
   checkout, whichever exist;
-- the open issues and the ones closed in the last 90 days
-  (`gh issue list --state all --limit 300 --json number,title,state,closedAt,labels`),
-  and the body of any that look close, to find duplicates.
+- all open issues (`gh issue list --state open --limit 1000 --json
+  number,title,labels`) and the ones closed in the last 90 days (`gh issue list
+  --state closed --search "closed:>=<date 90 days ago>" --limit 300 --json
+  number,title,closedAt`), and the body of any that look close, to find duplicates.
 
 Then give each issue exactly one verdict:
 - `accept`: it fits the project's goals and the milestone (if any), describes a
