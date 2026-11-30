@@ -7,7 +7,9 @@
 #
 #   | # | Issue | Session | Phase | Last activity | PR / CI | Blocked on |
 #   queue: 2 ready · 1 blocked (#9 ← #12) · 1 waiting for merge (#7) · 1 needs triage · 0 needs review · 2 added this run
+#   queue empty · watching for new issues (25 min left)
 #
+# The last line shows only while the --idle-exit timer runs (idle.sh).
 # needs triage and needs review count the backlog issues with that status
 # that the run hasn't started; added this run counts the issues issues.sh saw
 # appear during the run (<state-dir>/issues.tsv), gone ones included.
@@ -30,7 +32,8 @@
 # or relayed from the user).
 #
 # --if-changed: print and write nothing when the table (ignoring last activity)
-# and the queue line are the same as last time (<state-dir>/status.sig).
+# and the queue line (and whether the idle wait runs) are the same as last
+# time (<state-dir>/status.sig).
 # A failing claude or gh call shows `?` instead of stopping the script.
 set -uo pipefail
 
@@ -332,6 +335,13 @@ else
 fi
 echo "$queue" >>"$out"
 sig="$sig$queue"
+
+# The --idle-exit wait. The minutes left are not part of the signature, so a
+# countdown alone is no change.
+if left="$("$here/idle.sh" "$state" left 2>/dev/null)"; then
+  echo "queue empty · watching for new issues ($left min left)" >>"$out"
+  sig="$sig"$'\n'"idle"
+fi
 
 sum="$(printf '%s' "$sig" | cksum)"
 # Without the agent states the table can't be trusted: don't post it as a change.
