@@ -23,7 +23,8 @@
 #
 # seed rows were there when the queue was first built, new rows were added
 # during the run. A gone issue keeps its row with status gone, so the run
-# can count what it added; it is new again if it comes back.
+# can count what it added. If it comes back it is announced as new again,
+# but keeps its origin and first seen time.
 #
 # A cheap check comes first: open issue numbers and labels from
 # `gh issue list`. Its signature and the time of the check are kept in
@@ -39,12 +40,19 @@
 #           unless it exists already (a resume keeps what the run knew, and
 #           announces only what is new since).
 #
+# issues.sig is "<epoch>\t<signature>\t<misses>". The time is written before
+# the gh calls, so a failing GitHub is retried every ISSUES_EVERY_SEC too.
+#
 # The search index behind backlog.sh can lag behind `gh issue list`. When the
-# two disagree on the issues or their labels, nothing is printed or stored,
-# and the next call reads both again.
+# two disagree on the issues or their labels, nothing is printed or stored
+# (issues.tsv, the signature, and with --full backlog.tsv stay as they were),
+# it exits 2, and the next due check reads both again. After MAX_MISSES
+# (default 3) such reads in a row the backlog is trusted as it is, so a gap
+# that never closes (the search API stops at 1000 results) can't stop the
+# watch.
 #
 # Without issues.tsv (a watcher started without --seed), the first full read
-# seeds it silently. Exits 1, silently, when a gh call fails.
+# seeds it silently. When a gh call fails it says so on stderr and exits 1.
 set -uo pipefail
 
 mode=""
@@ -59,6 +67,7 @@ repo="${2:?missing repo}"
 milestone="${3:-}"
 
 ISSUES_EVERY_SEC="${ISSUES_EVERY_SEC:-300}"
+MAX_MISSES="${MAX_MISSES:-3}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 seen="$state/issues.tsv"
@@ -68,56 +77,77 @@ handled="$state/handled.txt"
 now="$(date +%s)"
 mkdir -p "$state"
 
-last_check=0 old_sig=""
-[ -f "$sigfile" ] && read -r last_check old_sig _ <"$sigfile"
+last_check=0 old_sig="" misses=0
+[ -f "$sigfile" ] && read -r last_check old_sig misses _ <"$sigfile"
 case "${last_check:-}" in '' | *[!0-9]*) last_check=0 ;; esac
+case "${misses:-}" in '' | *[!0-9]*) misses=0 ;; esac
+[ "$old_sig" = "-" ] && old_sig=""
 if [ -z "$mode" ] && [ $((now - last_check)) -lt "$ISSUES_EVERY_SEC" ]; then
   exit 0
 fi
+# save_sig <signature> <misses>: when this check ran and what it saw. Written
+# before the gh calls too, so a failing GitHub is retried on the same cadence.
+save_sig() {
+  printf '%s\t%s\t%s\n' "$now" "${1:--}" "$2" >"$sigfile"
+}
+save_sig "$old_sig" "$misses"
 
 # The cheap check: "<number>\t<labels>" per open issue in scope, sorted.
 list_args=(-R "$repo" --state open --limit 2000 --json "number,labels")
 [ -n "$milestone" ] && list_args+=(--milestone "$milestone")
-cheap="$(gh issue list "${list_args[@]}" \
-  --jq '.[] | "\(.number)\t\([.labels[].name] | sort | join(","))"' 2>/dev/null)" || exit 1
+if ! cheap="$(gh issue list "${list_args[@]}" \
+  --jq '.[] | "\(.number)\t\([.labels[].name] | sort | join(","))"')"; then
+  echo "issues.sh: gh issue list failed for $repo${milestone:+ milestone \"$milestone\"}" >&2
+  exit 1
+fi
 cheap="$(printf '%s\n' "$cheap" | grep . | sort)"
 sig="$(printf '%s' "$cheap" | cksum | tr -d ' ')"
 
-if [ -z "$mode" ] && [ "$sig" = "${old_sig:-}" ]; then
-  printf '%s\t%s\n' "$now" "$sig" >"$sigfile"
+if [ -z "$mode" ] && [ "$sig" = "$old_sig" ]; then
+  save_sig "$sig" 0
   exit 0
 fi
 
-backlog="$("$here/backlog.sh" "$repo" "$milestone" 2>/dev/null)" || exit 1
-
-if [ "$mode" = "seed" ]; then
-  printf '%s\n' "$backlog" | grep .
+if ! backlog="$("$here/backlog.sh" "$repo" "$milestone")"; then
+  echo "issues.sh: backlog.sh failed for $repo${milestone:+ milestone \"$milestone\"}" >&2
+  exit 1
 fi
-if [ -n "$mode" ]; then
+[ "$mode" = "seed" ] && printf '%s\n' "$backlog" | grep .
+
+# backlog.sh columns: number, status, detail, title, labels.
+full="$(printf '%s\n' "$backlog" | awk -F'\t' 'NF {print $1 "\t" $5}' | sort)"
+consistent=1
+if [ "$full" != "$cheap" ]; then
+  misses=$((misses + 1))
+  # A gap that never closes (the search API stops at 1000 results) must not
+  # stop the watch for good: after MAX_MISSES reads in a row, trust the backlog.
+  [ "$misses" -lt "$MAX_MISSES" ] && consistent=0
+fi
+if [ "$consistent" -eq 1 ]; then
+  save_sig "$sig" 0
+else
+  # Keep the old signature, so the next due check reads both again.
+  save_sig "$old_sig" "$misses"
+fi
+
+if [ "$mode" = "seed" ] || { [ "$mode" = "full" ] && [ "$consistent" -eq 1 ]; }; then
   tmp="$(mktemp "$state/backlog.XXXXXX")"
   printf '%s\n' "$backlog" | grep . >"$tmp"
   mv "$tmp" "$state/backlog.tsv"
 fi
 
-# backlog.sh columns: number, status, detail, title, labels.
-full="$(printf '%s\n' "$backlog" | awk -F'\t' 'NF {print $1 "\t" $5}' | sort)"
-consistent=0
-[ "$full" = "$cheap" ] && consistent=1
-
-if [ ! -s "$seen" ]; then
+if [ ! -e "$seen" ]; then
   # First read of this run: everything in the backlog was already there.
   tmp="$(mktemp "$state/issues.XXXXXX")"
   printf '%s\n' "$backlog" | awk -F'\t' -v now="$now" \
     'NF {print $1 "\t" $2 "\t" $3 "\t" $5 "\t" now "\tseed"}' >"$tmp"
   mv "$tmp" "$seen"
-  # Inconsistent: no signature, so the next call reads the backlog again.
-  [ "$consistent" -eq 1 ] && printf '%s\t%s\n' "$now" "$sig" >"$sigfile"
   exit 0
 fi
 # --seed on a resume keeps what the run already knew; the watcher reports the rest.
 [ "$mode" = "seed" ] && exit 0
-# Not consistent yet: store nothing, the next call reads both again.
-[ "$consistent" -eq 1 ] || exit 0
+# Not consistent yet: no events, and the watcher doesn't trust this read.
+[ "$consistent" -eq 1 ] || exit 2
 
 tmp="$(mktemp "$state/issues.XXXXXX")"
 events="$(
@@ -142,7 +172,8 @@ events="$(
         first[$1] = now; origin[$1] = "new"
         if (!($1 in taken)) print "new", $1, $2, $3
       } else if (status[$1] == "gone") {
-        first[$1] = now; origin[$1] = "new"
+        # Back in scope (reopened, or moved back): announced again, but it
+        # keeps its origin, so a seed issue does not count as added.
         if (!($1 in taken)) print "new", $1, $2, $3
       } else if (status[$1] != $2 && !($1 in taken)) {
         print "changed", $1, $2, $3
