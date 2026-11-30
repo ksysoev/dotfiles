@@ -1,9 +1,9 @@
 ---
 name: work-backlog
-description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. The coordinator merges each PR once it passes the merge gate (checks green, no conflicts, not a draft, no changes requested) and sends failures back to the worker, so blocked issues start when their blockers merge. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
+description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. The coordinator triages `needs-triage` issues (worker follow-ups and filed ones) with a read-only subagent, merges each PR once it passes the merge gate (checks green, no conflicts, not a draft, no changes requested) and sends failures back to the worker, so blocked issues start when their blockers merge. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
 argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>] [--permission-mode <mode>] [--no-merge]"
 disable-model-invocation: true
-allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh repo view *) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *) SendMessage ListAgents AskUserQuestion PushNotification
+allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh repo view *) Bash(gh api repos/*/milestones*) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *) Agent Read SendMessage ListAgents AskUserQuestion PushNotification
 ---
 
 # Work a GitHub backlog in a loop
@@ -43,13 +43,14 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
 
 | Script | Does |
 |---|---|
-| `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title  labels`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent), `skipped` (a label like `question` or `wontfix`), `needs-triage` or `needs-review` (labeled so; never started, detail: `follow-up of #n`, blockers, or `-`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
-| `issues.sh [--seed\|--full] <state> <repo> <milestone>` | Notices issues added, changed or removed in scope, against what the run has seen (`issues.tsv`), one line each: `new <n> <status> <detail>`, `changed <n> <status> <detail>`, `gone <n>` (unstarted) or `gone <n> <id>` (its worker is still active). Silent for issues the run started or set aside otherwise. A cheap check of open issue numbers and labels runs first; the full backlog query only when it changed. `--seed` prints the `backlog.sh` lines and seeds `issues.tsv` if it doesn't exist yet (a resume keeps it). The watcher runs it every 5 minutes; you run it only with `--seed`. |
+| `backlog.sh <repo> [milestone]` | Open issues in work order, one line each: `number  status  detail  title  labels`. Status is `ready`, `blocked` (open blockers listed), `has-pr`, `assigned` (to someone else), `tracking` (epic or parent), `skipped` (a label like `question` or `wontfix`), `needs-triage` (you triage it, see **Triage**) or `needs-review` (waits for the user), neither ever started (detail: `follow-up of #n`, blockers, or `-`). Blockers come from GitHub's native dependencies and from `Blocked by:` / `## Dependencies` text in the body. |
+| `issues.sh [--seed\|--full] <state> <repo> <milestone>` | Notices issues added, changed or removed in scope, against what the run has seen (`issues.tsv`), one line each: `new <n> <status> <detail>`, `changed <n> <status> <detail>`, `gone <n>` (unstarted) or `gone <n> <id>` (its worker is still active). Silent for issues the run started or set aside otherwise. A cheap check of open issue numbers and labels runs first; the full backlog query only when it changed. `--seed` prints the `backlog.sh` lines and seeds `issues.tsv` if it doesn't exist yet (a resume keeps it). The watcher runs it every 5 minutes; you run it with `--seed` at the start, and with `--full` after a worker filed follow-ups (see **Triage**). |
 | `launch.sh <state> <repo> <issue> [rounds] [permission-mode]` | Starts `/implement-issue` for the issue in background session `<repo>-<n>`, worktree `.claude/worktrees/issue-<n>`, in the given permission mode (default `auto`), and records it in `sessions.tsv`. Prints the session id. Rounds may be `""`. The worker is told to ask questions in plain text, in a last message with a line starting with `QUESTION:`, and end its turn, never with the question dialog, so you can answer it with a message. |
 | `watch.sh <state> <repo> <milestone> <parallel> <update-every>` | Waits silently, then prints events and exits: `finished`, `needs-input <n> <id> permission\|question\|dialog` (again for a new block: after an answer, or a second prompt after one approved in `claude attach`), `still-blocked` (still blocked 10 minutes after an answer), `ended`, `stalled`, `ready`, `new`, `changed` and `gone` (from `issues.sh`, checked every 5 minutes even when every slot is busy), `gate <n> <id> <pr> <verdict>` (a waiting or held PR's gate verdict changed, checked every minute), or `tick` when `<update-every>` minutes pass with no other event. See the header of the script. |
 | `pending.sh <id>` | What a blocked worker waits for: `kind: question\|dialog\|permission\|none\|unknown`, then up to 40 lines of text: the question (last message of the transcript; a long one keeps its start and end), or the prompt on its screen. A worker that ended its turn (`claude agents` shows blocked with no `waitingFor`, or done) counts as a question only when its last message has a `QUESTION:` line; otherwise its turn just ended and it is idle. |
 | `answer.sh <state> <n> <id> coordinator\|user` | Records in `answers.tsv` that an answer to the question on stdin was sent to the worker, by you or relayed from the user. Run it after every answer you send, with the question in a quoted heredoc (see **Answering a question**). |
 | `status.sh [--if-changed] <state> <repo> <milestone>` | The status table: one row per worker in `sessions.tsv` (issue, title, session, phase, last activity, PR / CI with its merge state from `prs.tsv`: `waiting for CI`, `waiting for review`, `blocked by GitHub`, `gate unknown`, `held: draft`, `sent back n/2`, `merge failed`, `gave up (<kind>)`, `merged`, blocked on), then a `queue:` line (ready, blocked, waiting for merge, needs triage, needs review, added this run). Writes the same text to `status.md`. With `--if-changed`, prints nothing if nothing but last activity changed since the last table. |
+| `triage.sh <state> <repo> <n> accept\|review` or `… <n> duplicate <m>` | Applies one triage verdict to an open `needs-triage` issue and prints `accepted <n>`, `duplicate <n> <m>` or `review <n>`. accept: comments the reason, removes `needs-triage`. duplicate: comments the new detail on #m if any, comments the reason, closes the issue as a duplicate of open #m. review: comments the question, swaps `needs-triage` for `needs-review` (creating the label if missing). The text comes on stdin in a quoted heredoc; for duplicate, the lines after a `DETAIL:` line are the detail for #m. Refuses (exit 2, nothing changed) any other action, an issue that isn't open or lacks `needs-triage`, and a closed #m. Exit 1: a `gh` step failed, the message says which. Records each verdict in `triage.tsv`. Your only way to edit an issue. |
 | `gate.sh <repo> <pr>` | Read-only merge gate of a PR, one line: `pass <sha>`, `pending ci\|review\|mergeable\|blocked …`, `red <checks>`, `conflict <base>`, `behind <base>`, `changes-requested`, `draft`, `merged`, `closed` or `unknown <reason>`. Counts required checks, or all checks when none are required; a PR with no checks waits while its base branch has some (CI not started), for up to 15 minutes. Without review rules, a reviewer's latest review requesting changes counts. |
 | `merge.sh <state> <repo> <milestone> <n> <id> <pr>` | Runs the gate and acts on it, records it in `prs.tsv`, prints one line: `merged <n> <pr> <method> unblocks #a,#b\|-` (merged at the gated commit, remote branch deleted; `?` when the backlog can't be read; `- unblocks ?` when someone else merged it), `merge-failed`, `waiting` (`waiting <n> <pr> queued`: accepted into a merge queue or auto-merge, not merged yet; never asked to merge again, the watcher reports when it merges or fails), `held`, `fix <n> <pr> <kind> <k>/2 <file>` (details for the worker in `<file>`; its `result.md` is moved aside so the watcher sees it working again; `behind` uses no attempt), `gave-up <n> <pr> <kind> <summary>` (after 2 fixes) or `gave-up <n> <pr> closed -`, or `unknown` (recorded as waiting, retried by the watcher). The only way you merge. Run it for one PR at a time: it locks `prs.tsv` while reading and writing its row. |
 
@@ -74,6 +75,7 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
      they can open it from another terminal.
    - `answers.tsv`: one row per answer sent to a worker (written by `answer.sh`, read it but don't edit it).
    - `prs.tsv`: merge state per PR (written by `merge.sh`, read it but don't edit it).
+   - `triage.tsv`: one row per triage verdict applied, `<n> <epoch> <accept|duplicate|review> <m or -> <reason or question>` (written by `triage.sh`, read it but don't edit it).
    - `status.sig`, `titles.tsv`: written by `status.sh`. Don't touch them.
    - `issues.tsv`, `issues.sig`, `backlog.tsv`: the issues the run has seen, when
      it last checked, and the last backlog read, written by `issues.sh`. Don't
@@ -108,7 +110,7 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    - the counts per status;
    - the `ready` issues in the order they will start, and how many run at once;
    - `blocked` issues with their blockers, so the waves are visible;
-   - what waits for a person (`needs-triage`, `needs-review`) and is never started;
+   - what waits for triage (`needs-triage`, triaged next) or for a person (`needs-review`), never started as it is;
    - what is excluded and why (`has-pr`, `assigned`, `tracking`, `skipped`).
 2. Watch for problems that would make the loop do the wrong thing, and **Ask** only
    if you find one: a dependency cycle (blocked issues with nothing ready that leads to
@@ -126,6 +128,10 @@ Scripts live in `${CLAUDE_SKILL_DIR}/scripts/`:
    `${CLAUDE_SKILL_DIR}/scripts/watch.sh "$STATE" <repo> "<milestone or empty>" <parallel> <update-every>`
    (Bash with `run_in_background`). It exits on the first event, so you get exactly
    one notification per batch of events. Don't poll it and don't sleep.
+5. Triage the `needs-triage` issues of step 1 that aren't in `handled.txt`, as one
+   batch (see **Triage**). On a resume, the same for those still labeled so. The
+   watcher keeps running meanwhile; the accepted ones reach it as `changed` and
+   `ready` events.
 
 ## Phase 3: The loop
 
@@ -134,7 +140,7 @@ Run exactly one watcher at a time.
 
 | Event | What to do |
 |---|---|
-| `finished <n> <id> status: pr-open <url> ...` | Log it. Tell the user in one line: `#n → <url> (ci=…)`. With `--no-merge`: check the PR exists (`gh pr view <url> --json state,headRefName`), then `claude rm <id>` (it removes the worktree; the branch is pushed). Otherwise run `merge.sh "$STATE" <repo> "<milestone>" <n> <id> <pr-number>` and handle its line, below. |
+| `finished <n> <id> status: pr-open <url> ...` | Log it. Tell the user in one line: `#n → <url> (ci=…)`. Read the second line of the worker's `result.md` (`<git-common-dir>/implement-issue/<n>/result.md`, `Read` with a limit of 2 lines): if it is `follow-ups: #a,#b`, the worker filed follow-up issues. Run `issues.sh --full "$STATE" <repo> "<milestone>"` and handle its lines with this batch, so the ones in scope are triaged now (it exits 2 while GitHub's search lags: then they arrive as `new` events later). With `--no-merge`: check the PR exists (`gh pr view <url> --json state,headRefName`), then `claude rm <id>` (it removes the worktree; the branch is pushed). Otherwise run `merge.sh "$STATE" <repo> "<milestone>" <n> <id> <pr-number>` and handle its line, below. |
 | merge.sh: `merged <n> <pr> … unblocks …` | `claude rm <id>`. Tell the user `#n merged → unblocks #a, #b` (`unblocks nothing` for `-`; for `?`, take what it unblocked from the next `ready` event). A trailing `(issue still open)` means the PR didn't close the issue: say so, the issues it blocks stay blocked until the user closes it. Restart the watcher: its first poll re-checks the backlog. |
 | merge.sh: `waiting` / `held` | Nothing to the worker. The status table shows it, and the watcher reports a `gate` event when it changes. |
 | merge.sh: `fix <n> <pr> <kind> <k>/2 <file>` | `SendMessage` to the worker (`<url>` is `https://github.com/<repo>/pull/<pr>`): "PR <url> failed the merge gate (<kind>, attempt k/2; for `behind`: the base branch moved on, no attempt used). Details: <file>. Fix it, push (no force-push), wait for CI, then write result.md again as your last step." Same delivery rules as an answer. Log it, tell the user one line. |
@@ -149,9 +155,9 @@ Run exactly one watcher at a time.
 | `ended <n> <id> <state>` | It crashed or was stopped with no result. Log it, add `<n>` to `handled.txt`, keep the worktree, and report it. |
 | `stalled <n> <id>` | Idle for a long time with no result. Look at the tail of `claude logs <id>` (`| tail -40`) and at `<git-common-dir>/implement-issue/<n>/log.md`. If it is waiting for CI, leave it alone. Otherwise tell the user to attach. |
 | `ready <n> ...` | A slot is free and these issues can start: `launch.sh` each one, in the order given, with the same rounds and permission mode. |
-| `new <n> <status> <detail>` | An issue appeared in scope. Tell the user in one line, `#n added → <status>`, with the detail when it says something: `#31 added → ready`, `#32 added → needs triage (follow-up of #27)`, `#34 added → blocked by #31`. Nothing else: a ready one starts through a later `ready` event when a slot is free; `needs-triage` and `needs-review` are never started. |
-| `changed <n> <status> <detail>` | Its status changed (a label removed by hand, a blocker closed). One line: `#33 now ready`, `#33 now blocked by #31`, `#33 now needs review`. A ready one starts through `ready` as usual. |
-| `gone <n>` | Closed or moved out of the scope before any worker started it. One line, `#n closed or left the milestone: dropped from the queue`. It is no longer in the backlog, so nothing else to do. |
+| `new <n> <status> <detail>` | An issue appeared in scope. Tell the user in one line, `#n added → <status>`, with the detail when it says something: `#31 added → ready`, `#32 added → needs triage (follow-up of #27)`, `#34 added → blocked by #31`. A ready one starts through a later `ready` event when a slot is free. A `needs-triage` one joins this batch's triage (see **Triage**). `needs-review` is never started. |
+| `changed <n> <status> <detail>` | Its status changed (a label removed by hand, a blocker closed). One line: `#33 now ready`, `#33 now blocked by #31`, `#33 now needs review`. A ready one starts through `ready` as usual, also one whose `needs-review` the user removed. Now `needs-triage`: it joins this batch's triage. An issue you triaged comes back as `changed` (ready, blocked, needs-review) or `gone` (a duplicate): when that is the outcome `triage.tsv` records for it, say nothing. |
+| `gone <n>` | Closed or moved out of the scope before any worker started it. One line, `#n closed or left the milestone: dropped from the queue`. It is no longer in the backlog, so nothing else to do. Say nothing for an issue `triage.tsv` records as a duplicate: you already told the user. |
 | `gone <n> <id>` | The same for an issue a worker is on. Leave the worker alone and tell the user: `#n was closed or left the milestone; its worker keeps running (claude attach <id>)`. |
 | `tick` | Nothing happened for `<update-every>` minutes. Run `status.sh --if-changed`. If it prints nothing, say nothing (or one short line like `no change`). Otherwise post the table. |
 
@@ -183,29 +189,93 @@ worktree, `.claude/worktrees/issue-<n>`). Then:
   `SendMessage` reports the message was held or refused (a delivery notice), tell the
   user to `claude attach <id>` and give them the answer to paste.
 
-After a batch with any event other than `tick`, post the one-line message for each
+**Triage.** Every `needs-triage` issue in scope gets a verdict, whether a worker
+filed it as a follow-up or a person did. Triage runs once at the start or resume
+(Phase 2), on `new` and `changed` events with status `needs-triage`, and on a
+`finished` result with follow-ups. The issues of one batch are triaged together,
+so they are compared with each other too. Skip issues in `handled.txt`. An issue
+that already has a verdict comes back only when someone labels it `needs-triage`
+again or reopens it: triage it again.
+1. **Verdicts.** Start one read-only subagent (`Agent`, type `Explore`, a fresh
+   context) for the batch, with [triage-brief.md](triage-brief.md) filled in as its
+   whole prompt: the repo, the scope, this checkout's path and the batch (`<n>
+   <detail>` per issue, as the event or `backlog.sh` gave it). It returns, per issue,
+   `accept` with a reason, `duplicate <m>` with a reason and any new detail for #m,
+   or `review` with a question for the user and a reason. Don't second-guess it
+   unless it contradicts itself (a duplicate of a batch issue it marks duplicate or
+   review, an unknown #m): then make that one `review`.
+2. **Apply** each verdict with `triage.sh`, accepts and reviews first, then
+   duplicates (so an original from the same batch is already accepted). Pass the
+   text in a quoted heredoc, like an answer, with an end marker that doesn't occur
+   in it:
+   ```
+   triage.sh "$STATE" <repo> <n> accept <<'T_END_c41d'
+   <reason>
+   T_END_c41d
+   triage.sh "$STATE" <repo> <n> duplicate <m> <<'T_END_c41d'
+   <reason>
+   DETAIL:
+   <the new detail for #m; leave out the DETAIL: line when there is none>
+   T_END_c41d
+   triage.sh "$STATE" <repo> <n> review <<'T_END_c41d'
+   <question>
+
+   Why: <reason>
+   T_END_c41d
+   ```
+   Exit 2 (refused): for a duplicate whose #m is closed, apply it as `review`
+   instead, asking whether the closed #m really covers it. Otherwise the issue
+   changed meanwhile (someone removed the label or closed it): log the line and
+   drop that verdict. Exit 1: a `gh` step failed and the issue may be left half
+   done (commented, still `needs-triage`). Tell the user the issue and the step,
+   and don't retry it on your own.
+3. **Log** each verdict in `log.md`: `triage #n: accept|duplicate of #m|review —
+   <reason or question>`.
+4. **Tell the user** one line per verdict: `#31 accepted → ready` (or `→ blocked by
+   #a`, from the detail), `#34 duplicate of #12, closed`, and for a review
+   `#32 needs review: "<question>"` plus a `PushNotification`. A review happens once
+   per issue (`triage.sh` swaps the label), so the user hears of it once.
+
+An accepted issue routes like any other: the watcher's next backlog read reports it
+`changed` and, when it's ready and a slot is free, `ready`, so it starts in this
+run. When the user removes `needs-review` by hand, it routes the same way. Triage
+never sets type or area labels, never picks a milestone, and never closes an issue
+for not fitting the project's goals: only the user does that.
+
+After the events, triage the batch's `needs-triage` issues (see **Triage**). After a batch with any event other than `tick`, post the one-line message for each
 event, then the `status.sh` output (the table, with the queue line under it). Build the
 status from `status.sh` only, never from logs.
 
 After handling the events, decide whether to keep going:
 - **Keep looping** while any session is active, or any issue is `ready`, or any PR
   of this run is waiting, held or sent back (`prs.tsv`), or any `blocked` issue waits only
-  on issues that have an open PR from this run. Merging those PRs is what unblocks
+  on issues that have an open PR from this run, or an issue accepted in `triage.tsv`
+  hasn't started yet and `issues.tsv` shows it `ready`, or `blocked` only on issues
+  of this run (not `gone`, `assigned`, `has-pr` or `skipped`), or a worker's
+  `follow-ups:` line names an issue that `issues.tsv` doesn't have yet (the search
+  index lags), for at most 15 minutes after that worker finished. Decide on these
+  from `triage.tsv` and `issues.tsv` after the watcher's next check, not from a
+  status table read before the triage. Merging those PRs is what unblocks
   the next wave. The watcher re-checks the backlog every 5 minutes, so newly
   unblocked issues show up as `ready` on their own.
 - When the only thing left needs the user, say so once, with the PRs and what each
   one unblocks: with `--no-merge`, the PRs to merge; otherwise, PRs waiting for a
   review (`waiting for review`) or blocked by GitHub, held and given-up PRs that
-  blocked issues wait on. Don't repeat it on every event. Keep watching: a PR the
-  user approves or marks ready is still merged. If the user stops the run, the PRs
-  still waiting stay open for them.
+  blocked issues wait on, and the issues triage sent to `needs-review` in this run
+  (`triage.tsv`), each with its question. Don't repeat it on every event. Keep watching: a PR the
+  user approves or marks ready is still merged, and an issue whose `needs-review` the
+  user removes is started. If the user stops the run, the PRs still waiting stay open
+  for them, and running `/work-backlog` again picks up the reviewed issues.
 - **Stop** when no session is active, nothing is `ready`, and nothing blocked can
   ever unblock from this run (its blockers failed, are excluded, or are outside the
   queue and not moving). Then go to Finish.
 
 Rules:
 - Merge only through `merge.sh`, which merges only after the gate passes, and never
-  with `--no-merge`. **Never** close or edit an issue, push, or force-push. The
+  with `--no-merge`. **Never** close or edit an issue, push, or force-push, with one
+  exception: apply triage verdicts through `triage.sh`, and only through it (no
+  `gh issue edit`, `close`, `comment` or `gh label` of your own). Never close an issue
+  for not fitting the project: that is a `review` verdict, and the user decides. The
   sessions open and fix the PRs.
 - **Never** answer or approve a permission prompt, not by message and not by
   terminal keys. The user does it in `claude attach <id>`.
@@ -227,6 +297,8 @@ Rules:
 When the loop stops, or the user stops it, report:
 - a table of the issues: `#n | title | PR or reason | CI | merge state`;
 - the PRs you merged; the PRs you gave up on, each with its reason; held PRs (drafts);
+- the triaged issues from `triage.tsv`, by outcome: accepted (and whether they were
+  started), duplicates (`#n → #m`, closed), waiting for review (each with its question);
 - what still waits and on which merges;
 - which issues failed or stopped, each with `claude attach <id>` and where its notes are;
 - worktrees left behind on purpose (`git worktree list`).
