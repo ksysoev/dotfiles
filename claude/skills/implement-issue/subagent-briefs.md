@@ -13,8 +13,10 @@ Shared lines to include in every brief:
 > commit, push, or touch git history. Don't change anything outside the repo.
 > Run every command that may block (build, test, lint, format, scratch runs, apps,
 > servers) under its time limit from brief.md, as `timeout -k 10s <limit> <cmd>`
-> (`gtimeout` if `timeout` is missing), with the Bash tool timeout a little above
-> the limit. Exit 124 or 137 means it timed out: report that as a failure,
+> (`gtimeout` if `timeout` is missing; if neither exists, use the Bash tool's
+> timeout and say so in your report). Run limits up to ~8 min in the foreground
+> with the Bash tool timeout a little above the limit, longer ones with
+> `run_in_background`. Exit 124 or 137 means it timed out: report that as a failure,
 > "timed out after <limit>", never as a pass. The full rule is in
 > `<skill dir>/SKILL.md`, "Time limits on blocking commands".
 > Final report: under ~40 lines, in the format below. No raw logs or full diffs:

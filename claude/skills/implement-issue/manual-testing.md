@@ -18,7 +18,7 @@ without a real terminal.
 ```bash
 S=verify-$$                                     # unique session name
 tmux new-session -d -s "$S" -x 200 -y 50        # detached, fixed size for stable output
-tmux send-keys -t "$S" 'timeout -k 10s 10m <command to start the app>' Enter  # upper bound
+tmux send-keys -t "$S" 'timeout -k 10s 10m <command to start the app>; echo "app exit=$?"' Enter  # upper bound
 sleep 1                                         # give it time to draw; poll instead if slow
 tmux capture-pane -t "$S" -p                    # print the visible screen
 tmux send-keys -t "$S" 'some input' Enter       # type text
@@ -39,6 +39,9 @@ Tips:
   that hits a prompt waits forever). That is easier to assert on; use tmux
   when you need to see what is drawn on screen or how it reacts to keys.
 - Check error output as well as the happy path: messages, logs, `:messages` in Vim.
+- Before sending input, check the screen has no `app exit=` line: once the app
+  exits or hits its limit, keys go to the shell instead. `app exit=124` (or 137)
+  means it timed out.
 - Always `kill-session`, even when a step fails.
 
 ## Command-line tools

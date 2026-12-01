@@ -48,11 +48,16 @@ testing, and the Phase 8 CI wait.
   If `timeout` is missing, use `gtimeout` (GNU coreutils). If neither exists, use the
   Bash tool's `timeout` parameter (10 min at most, foreground only) and note that in
   `log.md`.
-- **Bash tool timeout:** set it a little above the limit (e.g. limit + 1 min), so
-  the wrapper fires first. The wrapper also covers background runs and kills the
-  process it started, which the Bash tool's timeout does not.
+- **Bash tool timeout:** the tool caps foreground commands at 10 min. For a limit
+  up to about 8 min, run in the foreground with the tool's timeout a little above
+  the limit (e.g. limit + 1 min), so the wrapper fires first. For a longer limit
+  (a 10 min suite, the CI wait), run the wrapped command with `run_in_background`:
+  the wrapper bounds it and you are notified when it exits. The wrapper also kills
+  the process it started, which the Bash tool's timeout does not.
 - **Exit codes:** 124 (or 137, after the `-k` kill) means "timed out". Any other
-  non-zero code is a normal failure.
+  non-zero code is a normal failure. In a pipeline, `$?` is the last command's
+  code, so cut output with `(set -o pipefail; timeout ... <cmd> 2>&1 | tail -20);
+  echo "exit=$?"` (works in bash and zsh).
 - **Limits:** each command's limit is in `brief.md`, next to the command. The
   Explorer proposes them; without a better hint, use 10 min for a full test suite or
   build, and a few minutes for a single test or lint.
@@ -108,9 +113,10 @@ Rules for delegating:
 - **Check, don't trust.** After a subagent that edits code, look at `git status` and
   `git diff --stat` yourself, and run the project's checks under their limits with
   output cut to the result (e.g.
-  `timeout -k 10s <limit> <check> >/dev/null 2>&1; echo "exit=$?"`, or `| tail -20`
-  when it fails; exit 124 or 137 means it timed out). A summary is not evidence; an
-  exit code is.
+  `timeout -k 10s <limit> <check> >/dev/null 2>&1; echo "exit=$?"`, or the
+  `pipefail` + `tail -20` form from "Time limits on blocking commands" when it
+  fails; exit 124 or 137 means it timed out). A summary is not evidence; an exit
+  code is.
 - **Don't delegate what is cheap.** A one-line fix or a single command is faster done
   directly than briefed.
 
@@ -299,9 +305,10 @@ service), say so plainly and describe what a human should check.
    of about 10 min, or 30 min if no workflow sets one. Every wait after a push uses
    the same limit.
    If the wait times out (exit 124 or 137), check once more with `gh pr checks <pr>`.
-   If CI has finished, carry on with its result. If it is still running, stop
-   waiting: finish with `ci=pending` on the `result.md` status line and say in the
-   report that CI was still running when the limit ran out.
+   If CI has finished, or any check has already failed, carry on with step 2 for the
+   failures. Only if nothing has failed and checks are still running, stop waiting:
+   finish with `ci=pending` on the `result.md` status line and say in the report
+   that CI was still running when the limit ran out.
 2. For each failed run, start a CI-fixer subagent (brief: *CI fixer*) with the run ID
    and `brief.md`. It reads the failed logs, finds the root cause, reproduces it
    locally if it can, and either fixes it (if the cause is in this branch) or reports
