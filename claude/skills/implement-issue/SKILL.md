@@ -4,7 +4,7 @@ description: Take a GitHub issue from requirements to a green pull request. Anal
 argument-hint: <issue-url-or-number> [review-rounds]
 arguments: [issue, rounds]
 disable-model-invocation: true
-allowed-tools: Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh run list *) Bash(gh issue create *) Bash(gh label list *) Bash(gh label create *) Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git fetch *) Bash(git rev-parse *)
+allowed-tools: Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr checks *) Bash(timeout -k 10s * gh pr checks *) Bash(gtimeout -k 10s * gh pr checks *) Bash(gh run view *) Bash(gh run list *) Bash(gh issue create *) Bash(gh label list *) Bash(gh label create *) Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git fetch *) Bash(git rev-parse *)
 ---
 
 # Implement a GitHub issue end to end
@@ -36,6 +36,44 @@ when you are blocked.
 - **Don't destroy local work.** If the working tree has changes you didn't make,
   **Ask** before you stash, reset or switch branches.
 
+## Time limits on blocking commands
+
+A hung command stalls the session, and under `/work-backlog` nobody is watching.
+So every command that may block runs under an explicit time limit, in the main
+context and in every subagent: project checks (build, test, lint, format), local
+reproductions and scratch runs, apps, servers and tmux sessions started for manual
+testing, and the Phase 8 CI wait.
+
+- **Wrapper:** `timeout -k 10s <limit> <cmd>`, e.g. `timeout -k 10s 10m make test`.
+  If `timeout` is missing, use `gtimeout` (GNU coreutils). If neither exists, use the
+  Bash tool's `timeout` parameter (10 min at most, foreground only) and note that in
+  `log.md`. Then nothing bounds a background run: keep runs in the foreground, and
+  replace the CI `--watch` with a `gh pr checks <pr>` call every few minutes until
+  the CI wait limit.
+- **Bash tool timeout:** the tool caps foreground commands at 10 min. For a limit
+  up to about 8 min, run in the foreground with the tool's timeout a little above
+  the limit (e.g. limit + 1 min), so the wrapper fires first. For a longer limit
+  (a 10 min suite, the CI wait), run the wrapped command with `run_in_background`:
+  the wrapper bounds it and you are notified when it exits. Wait for that
+  notification and take the exit code from it; don't report or move on while the
+  check is still running, and don't edit the files it is checking meanwhile. The
+  wrapper also kills
+  the process it started, which the Bash tool's timeout does not.
+- **Exit codes:** 124 (or 137, after the `-k` kill) means "timed out". Any other
+  non-zero code is a normal failure. In a pipeline, `$?` is the last command's
+  code, so cut output with `(set -o pipefail; timeout ... <cmd> 2>&1 | tail -20);
+  echo "exit=$?"` (works in bash and zsh).
+- **Limits:** each command's limit is in `brief.md`, next to the command. The
+  Explorer proposes them; without a better hint, use 10 min for a full test suite or
+  build, and a few minutes for a single test or lint.
+- **On a timeout:** report it as a failure, "timed out after <limit>", never as a
+  pass or "still running". Narrow it down (run verbose, or package by package, file
+  by file) to find the hanging test or step, then fix the cause. Raise the limit
+  only once, and only if the output shows the run was progressing steadily (slow,
+  not stuck); write the new limit and the reason in `log.md`. Never skip, weaken or
+  delete a test to get past a timeout. The one exception is the Phase 8 CI wait:
+  its timeout means CI is still running, and Phase 8 says what to do.
+
 ## Context strategy: coordinate, delegate the noisy work
 
 This workflow is long. Keep the main context for what only it can do: talking
@@ -62,7 +100,8 @@ Rules for delegating:
   `NOTES="$(git rev-parse --git-common-dir)/implement-issue/<issue-number>"`. It is
   inside `.git`, so it is never committed. Hand subagents the paths, not the content.
   - `brief.md`: issue link, goal, acceptance criteria, out of scope, assumptions, and
-    the repo's exact build/test/lint/run commands.
+    the repo's exact build/test/lint/run commands, each with its time limit (see
+    "Time limits on blocking commands").
   - `plan.md`: the implementation plan.
   - `log.md`: what each phase did, one short entry per phase or review round:
     findings and verdicts, manual checks and what you saw, CI fixes. Start each entry
@@ -78,9 +117,12 @@ Rules for delegating:
 - **Bounded reports.** Every brief asks for a short structured report (under ~40 lines):
   what changed, the commands run and their exit codes, problems. No raw logs or full diffs.
 - **Check, don't trust.** After a subagent that edits code, look at `git status` and
-  `git diff --stat` yourself, and run the project's checks with output cut to the
-  result (e.g. `<check> >/dev/null 2>&1; echo "exit=$?"`, or `| tail -20` when it
-  fails). A summary is not evidence; an exit code is.
+  `git diff --stat` yourself, and run the project's checks under their limits with
+  output cut to the result (e.g.
+  `timeout -k 10s <limit> <check> >/dev/null 2>&1; echo "exit=$?"`, or the
+  `pipefail` + `tail -20` form from "Time limits on blocking commands" when it
+  fails; exit 124 or 137 means it timed out). A summary is not evidence; an exit
+  code is.
 - **Don't delegate what is cheap.** A one-line fix or a single command is faster done
   directly than briefed.
 
@@ -104,10 +146,12 @@ Rules for delegating:
    Open linked issues or PRs only when the issue depends on them.
 2. Start a read-only exploration subagent (brief: *Explorer*). It finds the code
    the change touches, the closest existing feature to copy, its tests and docs,
-   and the repo's commands for checking and running the project.
+   and the repo's commands for checking and running the project, each with a
+   proposed time limit.
 3. Write `brief.md`: goal (one or two sentences), acceptance criteria (concrete and
    checkable; mark the ones you inferred), out of scope, assumptions, open questions,
-   and the check/run commands. A real problem that the exploration turned up outside
+   and the check/run commands, each with its time limit (e.g.
+   `` `make test` — 10m ``). A real problem that the exploration turned up outside
    the issue's scope goes into `follow-ups.md`.
 4. **Ask** only when an open question would change the design or the user-facing
    behavior and neither the issue nor the code answers it. Ask everything in one go,
@@ -260,8 +304,18 @@ service), say so plainly and describe what a human should check.
 
 ## Phase 8: Get CI green
 
-1. Wait for the checks: `gh pr checks --watch` in the background, so its output
-   stays out of the context until it finishes.
+1. Wait for the checks in the background, so the output stays out of the context
+   until it finishes, under the CI wait limit:
+   `timeout -k 10s <ci-limit> gh pr checks <pr> --watch`. The limit is the longest
+   `timeout-minutes` in the repo's CI workflows (`.github/workflows/`) plus a margin
+   of about 10 min, if every job sets one; otherwise 30 min. Every wait after a
+   push uses the same limit.
+   If the wait times out (exit 124 or 137), check once more with `gh pr checks <pr>`
+   (no `--watch`; it exits 8 while checks are pending and 1 if any failed).
+   If CI has finished, or any check has already failed, carry on with step 2 for the
+   failures. Only if nothing has failed and checks are still running, stop waiting:
+   finish with `ci=pending` on the `result.md` status line and say in the report
+   that CI was still running when the limit ran out.
 2. For each failed run, start a CI-fixer subagent (brief: *CI fixer*) with the run ID
    and `brief.md`. It reads the failed logs, finds the root cause, reproduces it
    locally if it can, and either fixes it (if the cause is in this branch) or reports
@@ -292,7 +346,8 @@ The second line lists the follow-up issues filed in Phase 7, as
 A run that stops or fails before Phase 7 files nothing: list the entries of
 `follow-ups.md` in the report instead, so they aren't lost.
 
-Write it only once you are done. Don't write it while CI is still running in the background.
+Write it only once you are done. Don't write it while the background CI wait is
+still running. `ci=pending` is only for a wait that ran out of its limit (Phase 8).
 
 The notes directory can stay. It is local, inside `.git`, and useful if the PR
 needs more work later.
