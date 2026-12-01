@@ -16,7 +16,8 @@ Shared lines to include in every brief:
 > (`gtimeout` if `timeout` is missing; if neither exists, use the Bash tool's
 > timeout and say so in your report). Run limits up to ~8 min in the foreground
 > with the Bash tool timeout a little above the limit, longer ones with
-> `run_in_background`. Exit 124 or 137 means it timed out: report that as a failure,
+> `run_in_background`, then wait for its exit notification: never report while a
+> check is still running. Exit 124 or 137 means it timed out: report that as a failure,
 > "timed out after <limit>", never as a pass. The full rule is in
 > `<skill dir>/SKILL.md`, "Time limits on blocking commands".
 > Final report: under ~40 lines, in the format below. No raw logs or full diffs:

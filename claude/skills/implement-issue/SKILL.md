@@ -47,12 +47,17 @@ testing, and the Phase 8 CI wait.
 - **Wrapper:** `timeout -k 10s <limit> <cmd>`, e.g. `timeout -k 10s 10m make test`.
   If `timeout` is missing, use `gtimeout` (GNU coreutils). If neither exists, use the
   Bash tool's `timeout` parameter (10 min at most, foreground only) and note that in
-  `log.md`.
+  `log.md`. Then nothing bounds a background run: keep runs in the foreground, and
+  replace the CI `--watch` with a `gh pr checks <pr>` call every few minutes until
+  the CI wait limit.
 - **Bash tool timeout:** the tool caps foreground commands at 10 min. For a limit
   up to about 8 min, run in the foreground with the tool's timeout a little above
   the limit (e.g. limit + 1 min), so the wrapper fires first. For a longer limit
   (a 10 min suite, the CI wait), run the wrapped command with `run_in_background`:
-  the wrapper bounds it and you are notified when it exits. The wrapper also kills
+  the wrapper bounds it and you are notified when it exits. Wait for that
+  notification and take the exit code from it; don't report or move on while the
+  check is still running, and don't edit the files it is checking meanwhile. The
+  wrapper also kills
   the process it started, which the Bash tool's timeout does not.
 - **Exit codes:** 124 (or 137, after the `-k` kill) means "timed out". Any other
   non-zero code is a normal failure. In a pipeline, `$?` is the last command's
@@ -66,7 +71,8 @@ testing, and the Phase 8 CI wait.
   by file) to find the hanging test or step, then fix the cause. Raise the limit
   only once, and only if the output shows the run was progressing steadily (slow,
   not stuck); write the new limit and the reason in `log.md`. Never skip, weaken or
-  delete a test to get past a timeout.
+  delete a test to get past a timeout. The one exception is the Phase 8 CI wait:
+  its timeout means CI is still running, and Phase 8 says what to do.
 
 ## Context strategy: coordinate, delegate the noisy work
 
@@ -302,9 +308,10 @@ service), say so plainly and describe what a human should check.
    until it finishes, under the CI wait limit:
    `timeout -k 10s <ci-limit> gh pr checks <pr> --watch`. The limit is the longest
    `timeout-minutes` in the repo's CI workflows (`.github/workflows/`) plus a margin
-   of about 10 min, or 30 min if no workflow sets one. Every wait after a push uses
-   the same limit.
-   If the wait times out (exit 124 or 137), check once more with `gh pr checks <pr>`.
+   of about 10 min, if every job sets one; otherwise 30 min. Every wait after a
+   push uses the same limit.
+   If the wait times out (exit 124 or 137), check once more with `gh pr checks <pr>`
+   (no `--watch`; it exits 8 while checks are pending and 1 if any failed).
    If CI has finished, or any check has already failed, carry on with step 2 for the
    failures. Only if nothing has failed and checks are still running, stop waiting:
    finish with `ci=pending` on the `result.md` status line and say in the report

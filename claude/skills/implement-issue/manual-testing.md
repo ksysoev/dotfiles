@@ -39,9 +39,11 @@ Tips:
   that hits a prompt waits forever). That is easier to assert on; use tmux
   when you need to see what is drawn on screen or how it reacts to keys.
 - Check error output as well as the happy path: messages, logs, `:messages` in Vim.
-- Before sending input, check the screen has no `app exit=` line: once the app
-  exits or hits its limit, keys go to the shell instead. `app exit=124` (or 137)
-  means it timed out.
+- Before sending input, check the app is still running:
+  `tmux capture-pane -t "$S" -p | grep -q 'app exit=[0-9]'` must find nothing (the
+  echoed command line itself contains `app exit=`, so match the digit). Once the
+  app exits or hits its limit, keys go to the shell instead. `app exit=124` (or
+  137) means it timed out.
 - Always `kill-session`, even when a step fails.
 
 ## Command-line tools
