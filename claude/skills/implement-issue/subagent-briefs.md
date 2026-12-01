@@ -11,6 +11,12 @@ Shared lines to include in every brief:
 > goal, acceptance criteria, scope and the project's commands. Follow the repo's own
 > instructions (CLAUDE.md, AGENTS.md, CONTRIBUTING.md) over general habits. Don't
 > commit, push, or touch git history. Don't change anything outside the repo.
+> Run every command that may block (build, test, lint, format, scratch runs, apps,
+> servers) under its time limit from brief.md, as `timeout -k 10s <limit> <cmd>`
+> (`gtimeout` if `timeout` is missing), with the Bash tool timeout a little above
+> the limit. Exit 124 or 137 means it timed out: report that as a failure,
+> "timed out after <limit>", never as a pass. The full rule is in
+> `<skill dir>/SKILL.md`, "Time limits on blocking commands".
 > Final report: under ~40 lines, in the format below. No raw logs or full diffs:
 > quote at most a few lines of key output.
 
@@ -21,13 +27,18 @@ Shared lines to include in every brief:
 >    with one line on its role;
 > 2. the closest existing feature or pattern to copy, and where its tests are;
 > 3. the project's commands to build, test, lint/format and run the app, with
->    where you found each one (file and line);
+>    where you found each one (file and line), and a proposed time limit for each
+>    with its source: CI `timeout-minutes`, the test runner's timeout config, or
+>    how long a run takes. Without a hint, propose 10 min for a full test suite or
+>    build. Don't run the full suite just to time it;
 > 4. conventions that apply: test style, error handling, docs/changelog, branch and
 >    commit style from `git log`;
 > 5. risks or surprises: tight coupling, missing tests, generated code.
 > Report as those five numbered sections.
 
-(There is no `brief.md` yet at this stage. Pass the issue's text or link instead.)
+(There is no `brief.md` yet at this stage. Pass the issue's text or link instead,
+and tell the Explorer to run any command it does try under a limit of a few
+minutes, as `timeout -k 10s <limit> <cmd>`.)
 
 ## Implementer (writes code)
 
@@ -39,10 +50,15 @@ Shared lines to include in every brief:
 > - For each acceptance criterion or fixed finding, add or extend a test that fails
 >   without the change, where the project has tests for that kind of code.
 > - Update docs, changelog and help text if the repo keeps them and the behavior changed.
-> - Run the project's checks from brief.md until they pass. Fix the causes; never
->   skip, weaken or delete checks.
+> - Run the project's checks from brief.md, under their limits, until they pass.
+>   Fix the causes; never skip, weaken or delete checks.
+> - If a check times out, narrow it down (verbose, or package by package, file by
+>   file) to the hanging test or step and fix the cause. Raise a limit only once,
+>   and only if the output shows steady progress (slow, not stuck); report the new
+>   limit and why.
 > Report: files changed (one line each); tests added; each check command with its
-> exit code; deviations from the plan; anything unfinished or uncertain.
+> exit code (say "timed out after <limit>" for 124/137); deviations from the plan,
+> including any raised limit; anything unfinished or uncertain.
 
 ## Reviewer (read-only; used when no `code-review` skill is available)
 
@@ -60,7 +76,9 @@ Shared lines to include in every brief:
 > Task: check each review finding below against the actual code. Findings:
 > <numbered list, or a path in log.md>.
 > For each one, open the code and decide whether the claim is true. Test it if that
-> is cheap (a quick run or a scratch test outside the repo, then delete it). Compare
+> is cheap (a quick run or a scratch test outside the repo, under a time limit,
+> then delete it). A scratch run that times out proves nothing by itself: say so
+> rather than count it as evidence. Compare
 > with `git diff <default-branch>...HEAD` to see whether this branch introduced it.
 > Suggest a verdict:
 > - VALID-IN-SCOPE: real, and introduced or touched by this branch, or blocks a criterion;
@@ -75,10 +93,12 @@ Shared lines to include in every brief:
 > criterion in brief.md, plus the obvious edge cases and error paths.
 > Build and run the app from the working tree using the repo's documented way. If
 > there is none, follow `<skill dir>/manual-testing.md`. Use throwaway config, data
-> and home directories, so the user's real setup isn't used or changed. Clean up
-> sessions, processes and temp files when you are done. Don't fix code. Report
-> problems.
-> Report: one line per criterion: `PASS|FAIL|BLOCKED — <what you did> → <what you saw>`;
+> and home directories, so the user's real setup isn't used or changed. Start apps,
+> servers and tmux sessions under a time limit (from brief.md, or a few minutes) as
+> an upper bound, and still clean up sessions, processes and temp files explicitly
+> when you are done. Don't fix code. Report problems.
+> Report: one line per criterion: `PASS|FAIL|BLOCKED — <what you did> → <what you saw>`
+> (a step that timed out is a FAIL: "timed out after <limit>");
 > for each FAIL, the exact steps to reproduce and a few lines of captured output; then
 > any other problems you noticed.
 
@@ -87,8 +107,10 @@ Shared lines to include in every brief:
 > Task: CI run `<run-id>` failed on PR `<pr>`. Read the failure with
 > `gh run view <run-id> --log-failed` (filter it; don't dump it all) and find the
 > root cause.
-> - If the cause is in this branch's changes, reproduce it locally if you can, fix
->   it, and run the relevant checks until they pass.
+> - If the cause is in this branch's changes, reproduce it locally if you can (under
+>   the limits from brief.md), fix it, and run the relevant checks until they pass.
+>   If the CI job itself timed out, treat it as a hang to find, as the Implementer
+>   does: narrow it down and fix the cause.
 > - If it isn't (a flaky test, infrastructure, already failing on the default
 >   branch: check recent runs there with `gh run list`), don't change code.
 >   Collect the evidence.
