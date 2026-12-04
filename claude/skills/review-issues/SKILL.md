@@ -50,15 +50,18 @@ survive context compaction and let you publish with `--body-file`.
    number or URL, and `--milestone <title>`. With an issue, review that one;
    `--milestone` only narrows the list when there is no issue.
 2. **Repo and checkout.** `gh repo view [<repo>] --json nameWithOwner,hasIssuesEnabled`.
-   The check reads code and history, so it needs a local checkout of that repo. If
-   the current directory isn't one, **Ask** for its path, or whether to check
-   without the code (the report then marks code claims `unclear`).
+   Pass `-R <repo>` to every `gh issue` and `gh pr` command, yours and the check
+   subagents'. The check reads code and history in the current directory, so it
+   needs to be a checkout of that repo (`git remote -v`). If it isn't, **Ask**:
+   stop, so the user can start the skill there (Recommended), or check without the
+   code (the reports then mark code claims `unclear`).
 3. **Scope.**
-   - One issue: `gh issue view <n> --json number,title,state,labels`. If it is
+   - One issue: `gh issue view <n> -R <repo> --json number,title,state,labels`. If it is
      closed, say so and stop. If it lacks `needs-review`, say so and **Ask** whether
      to review it anyway.
    - Otherwise: `gh issue list -R <repo> --state open --label needs-review --limit 1000
-     --json number,title,milestone [--milestone "<title>"]`, oldest first.
+     --search "sort:created-asc" --json number,title,milestone [--milestone "<title>"]`,
+     oldest first.
    - None in scope: say so (naming the milestone, if any) and stop.
 
 ## Phase 2: Check every issue first
@@ -69,7 +72,8 @@ between issues and overlaps inside the batch show up.
 1. Start one read-only subagent per issue (e.g. `Explore`), at most 4 at a time,
    each with a fresh context and the brief in
    [check-brief.md](check-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole prompt.
-   Give it the other issues in scope as `number  title` lines.
+   Give it the repo, the other issues in scope as `number  title` lines, and
+   whether it can read the code (Phase 1 step 2).
 2. Save each report to `$NOTES/<n>/check.md` as it arrives. A report that breaks
    the format, or says it changed something, is a failed check: run it again once,
    then tell the user and review that issue from your own reading.
@@ -94,7 +98,7 @@ duplicates).
 
 For each issue:
 
-1. **Re-read it** (`gh issue view <n> --json state,labels,updatedAt,comments`).
+1. **Re-read it** (`gh issue view <n> -R <repo> --json state,labels,updatedAt,comments`).
    If it was closed, lost `needs-review` or got new comments since the check, tell
    the user; skip a closed one, and take new comments into account.
 2. **Settle the open questions.** Grill as in `/plan-feature` Phase 2 (decision
@@ -124,10 +128,20 @@ For each issue:
 
 ## Outcomes
 
+Every `gh` command below also takes `-R <repo>`.
+
 **Blockers and milestone** found in the check and agreed go along with the ready
 and defer outcomes: `gh issue edit <n> --add-blocked-by <m,m> --milestone
 "<title>"` (reuse a milestone as in `/plan-feature` Phase 3). Then check the edges
 landed as in `/plan-feature` Phase 5, steps 3 and 4.
+
+**Issues it blocks.** Before a close or a split, read what the issue blocks:
+`gh issue view <n> --json blocking`. `backlog.sh` counts only open blockers, so
+closing the issue lets those start at once. Put the moved edges in the draft and
+add them before the close (`gh issue edit <dependent> --add-blocked-by <m>`): for
+a duplicate, onto #m; for a split, onto the slices that deliver what they need.
+For not planned or fixed, the draft names the issues that become unblocked, so
+the user sees it before approving.
 
 ### Ready
 
@@ -155,13 +169,18 @@ The issue becomes one spec that reads cold, because `/implement-issue` and
   kept copy prefix each `Blocked by:` / `Depends on:` line and each `## Dependencies`
   / `## Blocked by` heading with `Was: `. The blockers that still hold become
   native edges.
+- **Labels:** `backlog.sh` never starts an issue with a label like `question`,
+  `discussion`, `wontfix`, `invalid` or `duplicate` (skipped), or `tracking`,
+  `epic`, `roadmap` or `meta` (tracking; also those words in the title). If the
+  issue has one, propose removing it (or retitling) in the draft.
 - **Comment** (`$NOTES/<n>/comment.md`): a few lines: the decisions taken (the
   answer to the triage question first), and that the body was rewritten with the
   original kept at the end.
 - **Publish:** `gh issue edit <n> --body-file $NOTES/<n>/body.md` (with blockers and
   milestone), `gh issue comment <n> --body-file $NOTES/<n>/comment.md`, and last
-  `gh issue edit <n> --remove-label needs-review`, so nothing starts the issue
-  before its body is rewritten. A running `/work-backlog` then sees it as `changed`,
+  `gh issue edit <n> --remove-label needs-review`, after the edge check and any
+  text fallback, so nothing starts the issue before its body and blockers are in
+  place. A running `/work-backlog` then sees it as `changed`,
   `ready` or `blocked`.
 
 ### Close
@@ -177,9 +196,13 @@ The issue becomes one spec that reads cold, because `/implement-issue` and
 
 The issue is planned again as several slices with `/plan-feature`'s Phase 3 rules
 (tracer bullets, dependencies, milestones), drafted and checked as in its Phase 4
-(the drafts go to `$NOTES/<n>/issues/`), and published as in its Phase 5, steps 1
-to 4, after the same approval dialog. Each slice of a follow-up keeps the
-`follow-up` label and the `follow-up-of` marker of the original. Then, instead of
+(issues in `$NOTES/<n>/issues/`, milestone descriptions in
+`$NOTES/<n>/milestones/`), approved through its Phase 4 dialog (plan, labels,
+reused milestones) in place of this skill's Phase 4 step 3, and published as in its Phase 5,
+steps 1 to 4. The original's open blockers go onto the slices that need them, its
+milestone onto every slice when there is no new one, and the edges it held as a
+blocker move as above. Each slice of a follow-up keeps the `follow-up` label and
+the `follow-up-of` marker of the original. Then, instead of
 Phase 5 step 5, close the original: `gh issue close <n> --reason "not planned"
 --comment "<split into #a, #b, #c; the decisions are in them>"`, with the real
 numbers.
