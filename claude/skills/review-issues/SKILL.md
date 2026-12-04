@@ -39,7 +39,7 @@ no files in the work tree.
   where an issue came from.
 
 Keep notes in `NOTES="$(git rev-parse --git-common-dir)/review-issues"` (inside
-`.git`, never committed), one folder per issue: `<n>/check.md` (the check report),
+`.git`, never committed; outside a git checkout, in a scratch folder), one folder per issue: `<n>/check.md` (the check report),
 `<n>/decisions.md` (the settled decisions, as in `/plan-feature`), and the drafts
 (`<n>/body.md`, `<n>/comment.md`, `<n>/issues/NN-<slug>.md` for a split). They
 survive context compaction and let you publish with `--body-file`.
@@ -51,7 +51,8 @@ survive context compaction and let you publish with `--body-file`.
    `--milestone` only narrows the list when there is no issue.
 2. **Repo and checkout.** `gh repo view [<repo>] --json nameWithOwner,hasIssuesEnabled`.
    Pass `-R <repo>` to every `gh issue` and `gh pr` command, yours and the check
-   subagents'. The check reads code and history in the current directory, so it
+   subagents'. `gh api` has no `-R`: run it as `GH_REPO=<repo> gh api ...`, so
+   `{owner}/{repo}` in its path names that repo. The check reads code and history in the current directory, so it
    needs to be a checkout of that repo (`git remote -v`). If it isn't, **Ask**:
    stop, so the user can start the skill there (Recommended), or check without the
    code (the reports then mark code claims `unclear`).
@@ -128,11 +129,14 @@ For each issue:
 
 ## Outcomes
 
-Every `gh` command below also takes `-R <repo>`.
+Every `gh issue` command below also takes `-R <repo>`, and every `gh api` call
+(milestones, the dependency fallback) runs with `GH_REPO=<repo>`.
 
 **Blockers and milestone** found in the check and agreed go along with the ready
 and defer outcomes: `gh issue edit <n> --add-blocked-by <m,m> --milestone
-"<title>"` (reuse a milestone as in `/plan-feature` Phase 3). Then check the edges
+"<title>"` (reuse a milestone as in `/plan-feature` Phase 3), and
+`--remove-blocked-by <m>` for an existing edge the review dropped (the check
+lists the current ones). Then check the edges
 landed as in `/plan-feature` Phase 5, steps 3 and 4.
 
 **Issues it blocks.** Before a close or a split, read what the issue blocks:
@@ -166,8 +170,9 @@ The issue becomes one spec that reads cold, because `/implement-issue` and
 
   Keep the `follow-up-of` marker outside the `<details>`, and only when the original
   has one. `backlog.sh` still reads blocker lines inside `<details>`, so in the
-  kept copy prefix each `Blocked by:` / `Depends on:` line and each `## Dependencies`
-  / `## Blocked by` heading with `Was: `. The blockers that still hold become
+  kept copy prefix with `Was: ` each `Blocked by:` / `Depends on:` line and each
+  heading, at any level, that starts with `Dependencies`, `Blocked by` or
+  `Depends on`. The blockers that still hold become
   native edges.
 - **Labels:** `backlog.sh` never starts an issue with a label like `question`,
   `discussion`, `wontfix`, `invalid` or `duplicate` (skipped), or `tracking`,
@@ -197,15 +202,24 @@ The issue becomes one spec that reads cold, because `/implement-issue` and
 The issue is planned again as several slices with `/plan-feature`'s Phase 3 rules
 (tracer bullets, dependencies, milestones), drafted and checked as in its Phase 4
 (issues in `$NOTES/<n>/issues/`, milestone descriptions in
-`$NOTES/<n>/milestones/`), approved through its Phase 4 dialog (plan, labels,
-reused milestones) in place of this skill's Phase 4 step 3, and published as in its Phase 5,
-steps 1 to 4. The original's open blockers go onto the slices that need them, its
-milestone onto every slice when there is no new one, and the edges it held as a
-blocker move as above. Each slice of a follow-up keeps the `follow-up` label and
-the `follow-up-of` marker of the original. Then, instead of
-Phase 5 step 5, close the original: `gh issue close <n> --reason "not planned"
---comment "<split into #a, #b, #c; the decisions are in them>"`, with the real
-numbers.
+`$NOTES/<n>/milestones/`), and published as in its Phase 5, steps 1 to 4. When
+the original is in a milestone that the slices fit, reuse it rather than make a
+new one, so they stay in the same `--milestone` runs. The original's open
+blockers go onto the slices that need them, and the edges it held as a blocker
+move as above.
+
+Each slice of a follow-up keeps the `follow-up` label and the `follow-up-of`
+marker of the original.
+
+Approval is this skill's Phase 4 step 3, asked as `/plan-feature`'s Phase 4
+dialog (the plan, the labels, reused milestones), with "Skip this issue for now"
+as one more option of the plan question. Print its breakdown, milestone
+descriptions and slice bodies, plus the original's close comment and every edge
+moved on other issues.
+
+Once the slices exist, close the original instead of `/plan-feature`'s Phase 5
+step 5: `gh issue close <n> --reason "not planned" --comment "<split into #a, #b,
+#c; the decisions are in them>"`, with the real numbers.
 
 ### Defer
 

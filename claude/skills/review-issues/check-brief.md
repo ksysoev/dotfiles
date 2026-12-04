@@ -38,8 +38,8 @@ Read:
   in the body), its source issue #m and the source's PR (`gh pr list --state all
   --search "<m> in:body"`, the one whose body says it closes #m), to see what the
   worker found and why it left it out;
-- the milestone's description, when the issue is in one (`gh issue view <n> --json
-  milestone`);
+- the milestone's description, when the issue is in one, and its current native
+  dependencies (`gh issue view <n> --json milestone,blockedBy,blocking`);
 - the project's goals: `README.md`, `CLAUDE.md`, `AGENTS.md` and `docs/` in the
   checkout, whichever exist;
 - the code and the git history the issue names or points at (`git log -S`, `git
@@ -73,7 +73,8 @@ claims:
 - <claim from the issue>: true | false | unclear — <evidence: path, commit, command output in a few words>
 fixed: no | yes — <commit or PR>
 overlaps: <#m: how it overlaps (open or closed, in this review or not)>, or none
-blockers: <#m: what it needs from #m>, or none
+blockers: <#m: what it needs from #m; mark each existing edge (set) or new, and an
+  existing edge that no longer holds (drop)>, or none
 milestone: <title, and why>, or none
 open:
 - <a decision only the user can make, with the options you see and the one you'd pick>
