@@ -1,0 +1,246 @@
+---
+name: plan-refactor
+description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability and performance, keeps only the findings an independent verifier subagent confirms, lets the user pick, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
+argument-hint: "[path] [--focus maintainability,abstractions,stability,performance]"
+disable-model-invocation: true
+allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git grep *) Bash(git ls-files *) Bash(git remote *) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
+---
+
+# Plan refactorings from the state of the code
+
+Arguments: `$ARGUMENTS`
+
+`/plan-feature` starts from requirements. This skill starts from the code: it
+finds the problems that cost the project something today, proves each one, and
+plans the ones the user picks into GitHub issues that `/implement-issue` and
+`/work-backlog` can pick up cold. Asked ad hoc, an agent pads its list with style
+nits, guessed speedups and abstractions nobody needs. Here every finding needs
+evidence, and an independent verifier tries to refute it first.
+
+It is `/plan-feature` with the code's state as input. Its rules apply here and are
+not repeated: read [plan-feature](../plan-feature/SKILL.md) and its
+[issue templates](../plan-feature/issue-templates.md) (in
+`${CLAUDE_SKILL_DIR}/../plan-feature/`) before Phase 7. This file says only what
+differs. Like `/plan-feature`, it plans and doesn't build: write no code and change
+no files in the work tree.
+
+## Ground rules
+
+- `/plan-feature`'s ground rules all hold: facts are your job and decisions the
+  user's, the repo's conventions come first, no silent assumptions, the project's
+  words, and every Ask goes through the dialog (`AskUserQuestion`).
+- **Nothing is written to GitHub or the work tree without approval of the full
+  drafts**: every issue, milestone and label.
+- **Analysis and verification are read-only.** The subagents only read, and so do
+  you until the drafts are approved. `allowed-tools` pre-approves only reads, so
+  each write, and each tool install, goes through the user's normal permission flow.
+- **The public contract is fixed.** No drafted issue breaks it. A fix that would is
+  planned as expand-contract, or reported as *needs a breaking change* with no issue.
+- **No quota.** Zero findings is a valid result. Never pad the list, and never show
+  near-misses.
+
+Keep notes in
+`NOTES="$(git rev-parse --git-common-dir)/plan-refactor/<run id, e.g. 2026-12-05-1430>"`
+(inside `.git`, never committed): `scope.md` (arguments, exclusions, existing
+issues), `contract.md`, `hotspots.md`, `candidates/<dimension>.md` (the analysts'
+reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
+`decisions.md` (as in `/plan-feature`), and the drafts in `issues/NN-<slug>.md` and
+`milestones/<slug>.md`. They survive context compaction and let you publish with
+`--body-file`.
+
+## Phase 1: Scope
+
+1. **Arguments.** An optional path or package, and `--focus` with a comma list of
+   dimensions: `maintainability`, `abstractions`, `stability`, `performance`, or
+   their short names `maint`, `abstr`, `stab`, `perf`. Default: the whole repo and
+   all four. A path must hold tracked files (`git ls-files <path>`); if it doesn't,
+   or a dimension name is unknown, say so with the valid names and stop.
+2. **Repo.** `gh repo view --json nameWithOwner,hasIssuesEnabled`. A fork, a repo
+   that isn't the user's, or disabled issues: **Ask** where to file, as in
+   `/plan-feature` Phase 1.
+3. **Exclusions.** Leave out of every count and every analysis:
+   - generated files: a `Code generated ... DO NOT EDIT` header (or the
+     ecosystem's equivalent), or `linguist-generated` in `.gitattributes`;
+   - vendored code: `vendor/`, `node_modules/`, `third_party/`, and
+     `linguist-vendored` paths;
+   - lock files (`go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
+     `Cargo.lock`, `poetry.lock` and the like);
+   - bulk-reformat commits: the ones in `.git-blame-ignore-revs`, commits whose
+     message says format, gofmt, prettier, black, lint or reformat, and commits
+     that touch many files with mostly whitespace changes (`git log --shortstat`
+     against `git log -w --shortstat`).
+
+   Write them to `scope.md`.
+4. **Hotspots.** Over the last 12 months, inside the path when there is one:
+   - change frequency: `git log --since=12.months --format= --name-only -- <path>`,
+     counted per file;
+   - complexity: the complexity tool's number when there is one (Phase 2),
+     otherwise lines of code (`git ls-files` and the files) or indentation depth;
+   - hotspot score: change frequency × complexity;
+   - bug-fix density: `git log --since=12.months -i -E
+     --grep='fix|bug|regression|revert' --format= --name-only -- <path>`, plus
+     commits that reference a closed bug issue, counted per file;
+   - change coupling: `git log --since=12.months --format='--%h' --name-only --
+     <path>`, then the pairs of files that changed together in at least 50% of
+     their commits (shared commits over the average of the two counts), with at
+     least 10 shared commits. Coupling across modules matters most.
+
+   Counting needs a pipe (`| sort | uniq -c`) or reading the output yourself. A pipe
+   isn't pre-approved, so it costs a permission prompt; that's fine, it only reads.
+   With short history (under about 100 commits in the window, or a repo younger
+   than 12 months), use the whole history and lower the coupling minimum to 5 shared
+   commits; note it in `scope.md`. Write the top 15 to 30 files, ranked, with their
+   numbers, to `hotspots.md`.
+5. **Existing work.** `gh label list --search refactor`, then, if the label exists,
+   `gh issue list --state open --label refactor --limit 1000 --json number,title,body`,
+   and `gh issue list --state open --limit 1000 --json number,title,labels` for
+   overlaps under other labels. Save both lists to `scope.md`: findings they already
+   cover are rejected as duplicates.
+
+## Phase 2: Tools
+
+Detect the ecosystems from their manifest files (`go.mod`, `Cargo.toml`,
+`package.json`, `pyproject.toml`, `pom.xml`, `build.gradle`, `*.csproj`). Then check
+which tools are on `PATH` (`command -v`) or already set up in the repo:
+
+- a complexity counter: `scc`, `gocyclo` or `gocognit`, `lizard`, `radon`;
+- the contract checker: Go apidiff or gorelease, Rust cargo-semver-checks or
+  cargo-public-api, TS API Extractor, Java japicmp or revapi, Python griffe, .NET
+  ApiCompat;
+- the dimension tools: the race detector, vet or the configured linters, a cycle
+  detector.
+
+If nothing useful is missing, skip the dialog. Otherwise **Ask** once, before the
+analysis, in one dialog: one multi-select question per kind (complexity, contract
+check, dimension tools), each option a missing tool with its exact install command
+in the description (for example `go install golang.org/x/exp/cmd/apidiff@latest`,
+`brew install scc`, `cargo install cargo-semver-checks`, `pipx install griffe`),
+and a "Skip, use the fallbacks" option. Install only global or user-level tools:
+never edit the repo's manifests or lock files. Each install goes through the normal
+permission flow.
+
+On a decline, or a failed install, fall back: git history plus lines of code or
+indentation for complexity. The issues then name the missing contract checker as
+their gate, with a manual gate until it exists (for example, a diff of the exported
+symbol list before and after). Note the tools and fallbacks in `scope.md`.
+
+## Phase 3: Public contract
+
+Before any analysis, write down what callers can depend on, in `contract.md`:
+
+- the exported API of the package or library;
+- CLI flags and exit codes, config keys, environment variables, file and wire
+  formats, and error types;
+- observable behavior (Hyrum's law): output formats, ordering, defaults.
+
+Read it from the repo: the exported symbols, `--help` text, README, `docs/`, and
+the published schemas. End with the contract gate: the checker command from
+Phase 2, or the manual check. Do it yourself in a small repo; in a large one, start
+one read-only `Explore` subagent for it. The analysts and verifiers get
+`contract.md`.
+
+## Phase 4: Analyze
+
+1. Start one read-only `Explore` subagent per dimension in focus, all in parallel
+   (at most 4), each with a fresh context and the brief in
+   [analysis-brief.md](analysis-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
+   prompt. Fill in the placeholders: the dimension, the scope, `hotspots.md`,
+   `contract.md`, the exclusions, the tools available, the existing issues, and
+   the time limits. Keep the shared rules and that dimension's section only.
+2. Save each report to `$NOTES/candidates/<dimension>.md` as it arrives. A report
+   that breaks the format, or says it changed something, is a failed analysis: run
+   it again once, then report the dimension as not covered.
+3. Give every candidate an id by dimension: `M1`, `A1`, `S1`, `P1` and so on.
+
+## Phase 5: Verify
+
+1. Start one verifier per candidate: a read-only `Explore` subagent with a fresh
+   context, at most 4 at a time, in batches, with the brief in
+   [verify-brief.md](verify-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
+   prompt. Give it only the candidate's claim (title), consequence, evidence,
+   location and excerpt, proposed fix and gate, plus `contract.md` and the existing
+   issues. Never pass the analyst's reasoning, its `dropped:` list or other
+   candidates.
+2. Save each verdict to `$NOTES/verify/<id>.md`. A candidate survives only as
+   `confirmed` with a confidence of 80 or more. Anything else is rejected, with its
+   reason. A failed verification (broken format, says it changed something) counts
+   as rejected, reason `unverified`, never as confirmed.
+3. Apply the verifier's corrections (a better gate, size or `breaking` value) and
+   write the survivors to `findings.md`.
+
+## Phase 6: Overview and pick
+
+Rank the findings by benefit against cost. Print one line each, then the rejected
+count with its main reasons:
+
+```
+S1 stability       store/save.go  WriteFile error ignored; 9 bug-fix commits in 12 months   S
+M2 maintainability api/handler    top hotspot, coupled with store/ in 14 of 18 commits     M
+P1 performance     index.Build    O(n²) over input lines; needs benchmark                  M
+A3 abstractions    render.Opts    needs a breaking change: exported struct field           -
+
+Rejected: 11 (5 style or lint-covered, 3 complex but stable, 2 speculative performance, 1 duplicate of #40)
+```
+
+Mark *needs benchmark* and *needs a breaking change*. A *needs a breaking change*
+finding can't be picked: it goes only to the final report.
+
+**Ask** which findings to plan, with multi-select questions in one dialog: the
+pickable findings in rank order, at most 4 per question and 4 questions. With more
+than 16, ask the top 16, then the rest in a follow-up dialog. Each option's
+description holds the evidence line and the size.
+
+Zero findings: say so plainly, list the coverage (the dimensions, the hotspots
+analyzed, the candidates rejected and why), file nothing and stop. The same when
+the user picks none.
+
+## Phase 7: Plan
+
+Plan the picked findings with `/plan-feature` Phases 2 to 5, with these
+differences:
+
+- **Grill** only on choices still open, for example which of two fixes, or whether
+  to take an expand-contract path. Never on the evidence: the verifier settled it.
+- **Slicing:**
+  - When the code to change is risky and poorly tested (`tests around it: poor` or
+    `none`), characterization tests that pin the current behavior come first, as
+    their own issue. It natively blocks the refactor issue.
+  - Structural and behavioral changes go in separate issues.
+  - Each issue keeps the tests green, fits one reviewable PR, and names its
+    contract gate (the checker command, or the manual check) in its acceptance
+    criteria.
+- **Breaking fixes** are planned as expand-contract, as in `/plan-feature`'s
+  expand-migrate-contract rule: add the new API alongside the old one, deprecate
+  the old one, migrate the internal callers, and keep the behavior. Removing the
+  old API is out of scope. With no non-breaking path, the finding goes to the final
+  report as *needs a breaking change* and gets no issue.
+- ***Needs benchmark***: the issue's first step adds the benchmark, and its
+  acceptance criteria state the improvement to show (for example "`BenchmarkBuild`
+  at 10k lines drops by at least half").
+- **Milestones:** a finding that needs several issues gets a `Refactor: <theme>`
+  milestone, with native blocked-by edges. Findings that each fit one issue get
+  none.
+- **Templates:** `/plan-feature`'s *Single issue* and *Child issue* templates. The
+  *Problem* section (or *What to build*'s opening) carries the evidence: the
+  location, the excerpt with the commit it was read at, the history numbers or tool
+  output, and the consequence. This replaces `/plan-feature`'s "no file paths or
+  code" check for the evidence only; the solution and criteria still name modules
+  and behavior.
+- **Labels:** every issue gets `refactor`. If the repo lacks it, the labels
+  question offers "Create `refactor`" (Recommended), whatever `/plan-feature`'s
+  "fewer than 2 fit" rule says, and the printed drafts say it will be created.
+  After approval, create it first:
+  `gh label create refactor --color c5def5 --description "Code-health work planned by /plan-refactor"`.
+- **Approval and publishing** exactly as in `/plan-feature` Phases 4 and 5.
+
+## Finish
+
+Report briefly:
+
+- The issues and milestones created, with links, in dependency order, and which
+  issues can start now.
+- The findings left out as *needs a breaking change*, each with its evidence line.
+- The coverage: the dimensions (and any not covered), the hotspots analyzed, the
+  tools and fallbacks used, and the rejected count with its main reasons.
+- The next step: `/work-backlog` to work the new issues, or `/implement-issue <n>`
+  on one that nothing blocks.
