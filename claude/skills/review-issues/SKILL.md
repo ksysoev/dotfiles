@@ -213,7 +213,7 @@ marker of the original.
 
 Approval is this skill's Phase 4 step 3, asked as `/plan-feature`'s Phase 4
 dialog (the plan, the labels, reused milestones), with "Skip this issue for now"
-as one more option of the plan question. Print its breakdown, milestone
+as one of the plan question's options (in place of a change option, to stay within 4). Print its breakdown, milestone
 descriptions and slice bodies, plus the original's close comment and every edge
 moved on other issues.
 
