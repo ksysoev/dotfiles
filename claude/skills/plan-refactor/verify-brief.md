@@ -15,9 +15,16 @@ survives costs a pull request nobody needed.
 You are read-only. Never comment, label, close, edit or create anything on GitHub,
 and never write, move or delete a file in the repo, not even a scratch file. Read
 with `git log`, `git show`, `git grep`, `git ls-files`, `gh issue view` and the files
-of the current directory, a checkout of the repo. You may run read-only commands,
-the repo's tools and linters, and its existing tests and benchmarks, if they write
-nothing outside the system temp directory. Run each one as
+of the current directory, a checkout of the repo. Never pass a git flag that writes
+a file or runs a command (`--output`, `-O`/`--open-files-in-pager` and the like),
+and never run `git remote` or change git config. You may run read-only commands,
+the repo's tools and linters, and its existing tests and benchmarks, if they leave
+the work tree as they found it: compare `git status --porcelain --ignored` before
+and after. If a run would write files there (build dirs like `target/` or
+`coverage/` count, ignored or not), point its output at the system temp dir
+(`CARGO_TARGET_DIR`, `GOCACHE`, or the runner's output flag) or don't run it, and
+keep a performance claim at `measured: needs benchmark`. Report any change you
+couldn't avoid in `evidence checked:`. Run each one as
 `timeout -k 10s <limit> <cmd>`: `<3m>` per tool or test run, `<10m>` per benchmark
 run. Exit 124 or 137 means it timed out: say so, don't treat it as a result. Don't
 build or install anything beyond what the test or benchmark command itself does.
@@ -37,7 +44,7 @@ The public contract, which no fix may break:
 
 Open issues, `refactor` ones first: `<number  title, one per line, or "none">`
 
-Check, in order, and stop at the first failure:
+Check, in order, and stop at the first failure, except at check 4:
 
 1. **Is the evidence real?** Re-run the git or tool command it names and compare.
    Read the code at the location: does the excerpt match?
@@ -47,7 +54,9 @@ Check, in order, and stop at the first failure:
    it (`git log -L` or `git log -S`), lint-ignore directives and the docs.
 4. **Does the fix keep the contract?** Check it against the contract above. If it
    doesn't, is there an expand-contract path (add the new alongside the old,
-   deprecate the old, migrate internal callers, keep behavior)?
+   deprecate the old, migrate internal callers, keep behavior)? If there is none,
+   don't stop: carry on with the other checks, and confirm a real problem with
+   `breaking: yes`.
 5. **Is the benefit worth the cost?** Weigh the consequence against the size of
    the fix and the risk of the change.
 6. **Would a senior maintainer of this repo accept the PR?** Judge by the repo's
@@ -79,6 +88,6 @@ Report in this format and nothing else (under ~25 lines):
 confidence: <0-100>
 reason: <for a rejection, the reason from the list above; for a confirmation, one line on why it holds>
 evidence checked: <what you re-ran or read, and what it showed>
-contract: kept | expand-contract | breaking
+breaking: no | expand-contract | yes
 corrections: <a better fix, gate, size, measured or tests value, or none>
 ```

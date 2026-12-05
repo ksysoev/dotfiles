@@ -3,7 +3,7 @@ name: plan-refactor
 description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability and performance, keeps only the findings an independent verifier subagent confirms, lets the user pick, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
 argument-hint: "[path] [--focus maintainability,abstractions,stability,performance]"
 disable-model-invocation: true
-allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git grep *) Bash(git ls-files *) Bash(git remote *) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
+allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git grep *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
 ---
 
 # Plan refactorings from the state of the code
@@ -20,8 +20,8 @@ evidence, and an independent verifier tries to refute it first.
 It is `/plan-feature` with the code's state as input. Its rules apply here and are
 not repeated: read [plan-feature](../plan-feature/SKILL.md) and its
 [issue templates](../plan-feature/issue-templates.md) (in
-`${CLAUDE_SKILL_DIR}/../plan-feature/`) before Phase 7. This file says only what
-differs. Like `/plan-feature`, it plans and doesn't build: write no code and change
+`${CLAUDE_SKILL_DIR}/../plan-feature/`) before Phase 1: its ground rules and
+dialog rules apply from the start. This file says only what differs. Like `/plan-feature`, it plans and doesn't build: write no code and change
 no files in the work tree.
 
 ## Ground rules
@@ -32,8 +32,12 @@ no files in the work tree.
 - **Nothing is written to GitHub or the work tree without approval of the full
   drafts**: every issue, milestone and label.
 - **Analysis and verification are read-only.** The subagents only read, and so do
-  you until the drafts are approved. `allowed-tools` pre-approves only reads, so
-  each write, and each tool install, goes through the user's normal permission flow.
+  you until the drafts are approved, except for the notes in `$NOTES` (inside
+  `.git`). `allowed-tools` pre-approves only reads, so each write, and each tool
+  install, goes through the user's normal permission flow.
+- **Git reads stay reads.** Never pass `--output`, `-O`/`--open-files-in-pager` or
+  any other flag that writes a file or runs a command, and never run `git remote`
+  (beyond `-v`) or `git config` changes. The briefs say the same.
 - **The public contract is fixed.** No drafted issue breaks it. A fix that would is
   planned as expand-contract, or reported as *needs a breaking change* with no issue.
 - **No quota.** Zero findings is a valid result. Never pad the list, and never show
@@ -70,34 +74,14 @@ reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
      that touch many files with mostly whitespace changes (`git log --shortstat`
      against `git log -w --shortstat`).
 
-   Write them to `scope.md`.
-4. **Hotspots.** Over the last 12 months, inside the path when there is one:
-   - change frequency: `git log --since=12.months --format= --name-only -- <path>`,
-     counted per file;
-   - complexity: the complexity tool's number when there is one (Phase 2),
-     otherwise lines of code (`git ls-files` and the files) or indentation depth;
-   - hotspot score: change frequency × complexity;
-   - bug-fix density: `git log --since=12.months -i -E
-     --grep='fix|bug|regression|revert' --format= --name-only -- <path>`, plus
-     commits that reference a closed bug issue, counted per file;
-   - change coupling: `git log --since=12.months --format='--%h' --name-only --
-     <path>`, then the pairs of files that changed together in at least 50% of
-     their commits (shared commits over the average of the two counts), with at
-     least 10 shared commits. Coupling across modules matters most.
-
-   Counting needs a pipe (`| sort | uniq -c`) or reading the output yourself. A pipe
-   isn't pre-approved, so it costs a permission prompt; that's fine, it only reads.
-   With short history (under about 100 commits in the window, or a repo younger
-   than 12 months), use the whole history and lower the coupling minimum to 5 shared
-   commits; note it in `scope.md`. Write the top 15 to 30 files, ranked, with their
-   numbers, to `hotspots.md`.
-5. **Existing work.** `gh label list --search refactor`, then, if the label exists,
+   Write them to `scope.md`, the bulk-reformat commits as a list of full SHAs.
+4. **Existing work.** `gh label list --search refactor`, then, if the label exists,
    `gh issue list --state open --label refactor --limit 1000 --json number,title,body`,
    and `gh issue list --state open --limit 1000 --json number,title,labels` for
    overlaps under other labels. Save both lists to `scope.md`: findings they already
    cover are rejected as duplicates.
 
-## Phase 2: Tools
+## Phase 2: Tools and hotspots
 
 Detect the ecosystems from their manifest files (`go.mod`, `Cargo.toml`,
 `package.json`, `pyproject.toml`, `pom.xml`, `build.gradle`, `*.csproj`). Then check
@@ -111,11 +95,11 @@ which tools are on `PATH` (`command -v`) or already set up in the repo:
   detector.
 
 If nothing useful is missing, skip the dialog. Otherwise **Ask** once, before the
-analysis, in one dialog: one multi-select question per kind (complexity, contract
-check, dimension tools), each option a missing tool with its exact install command
-in the description (for example `go install golang.org/x/exp/cmd/apidiff@latest`,
-`brew install scc`, `cargo install cargo-semver-checks`, `pipx install griffe`),
-and a "Skip, use the fallbacks" option. Install only global or user-level tools:
+analysis, in one dialog of at most 4 multi-select questions, split by kind
+(complexity, contract check, dimension tools) or by ecosystem. Each question has at
+most 3 tools plus a "Skip, use the fallbacks" option; when more are missing, offer
+the most useful. Each tool option has its exact install command in the description (for example `go install golang.org/x/exp/cmd/apidiff@latest`,
+`brew install scc`, `cargo install cargo-semver-checks`, `pipx install griffe`). Install only global or user-level tools:
 never edit the repo's manifests or lock files. Each install goes through the normal
 permission flow.
 
@@ -123,6 +107,31 @@ On a decline, or a failed install, fall back: git history plus lines of code or
 indentation for complexity. The issues then name the missing contract checker as
 their gate, with a manual gate until it exists (for example, a diff of the exported
 symbol list before and after). Note the tools and fallbacks in `scope.md`.
+
+**Hotspots.** Now that the tools are settled, over the last 12 months, inside the
+path when there is one:
+
+- change frequency: `git log --since=12.months --format='--%H' --name-only --
+  <path>`, counted per file;
+- complexity: the complexity tool's number when there is one, otherwise lines of
+  code (`git ls-files` and the files) or indentation depth;
+- hotspot score: change frequency × complexity;
+- bug-fix density: `git log --since=12.months -i -E
+  --grep='(^|[^[:alnum:]])(fix(es|ed)?|bug|regression|revert)([^[:alnum:]]|$)'
+  --format='--%H' --name-only -- <path>` (whole words, so not "prefix" or
+  "debug"), plus commits that reference a closed bug issue, counted per file;
+- change coupling: from the change-frequency output, the pairs of files that
+  changed together in at least 50% of their commits (shared commits over the
+  average of the two counts), with at least 10 shared commits. Coupling across
+  modules matters most.
+
+Every count skips the bulk-reformat commits: drop each `--<SHA>` block whose SHA is
+in `scope.md`'s list, and the excluded files. Counting needs a pipe (`| sort | uniq
+-c`) or reading the output yourself. A pipe isn't pre-approved, so it costs a
+permission prompt; that's fine, it only reads. With short history (under about 100
+commits in the window, or a repo younger than 12 months), use the whole history and
+lower the coupling minimum to 5 shared commits; note it in `scope.md`. Write the
+top 15 to 30 files, ranked, with their numbers, to `hotspots.md`.
 
 ## Phase 3: Public contract
 
@@ -144,9 +153,9 @@ one read-only `Explore` subagent for it. The analysts and verifiers get
 1. Start one read-only `Explore` subagent per dimension in focus, all in parallel
    (at most 4), each with a fresh context and the brief in
    [analysis-brief.md](analysis-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
-   prompt. Fill in the placeholders: the dimension, the scope, `hotspots.md`,
-   `contract.md`, the exclusions, the tools available, the existing issues, and
-   the time limits. Keep the shared rules and that dimension's section only.
+   prompt. Fill in the placeholders: `<owner/repo>`, the dimension, the scope,
+   `hotspots.md`, `contract.md`, the exclusions, the tools available, the existing
+   issues, and the time limits. Keep the shared rules and that dimension's section only.
 2. Save each report to `$NOTES/candidates/<dimension>.md` as it arrives. A report
    that breaks the format, or says it changed something, is a failed analysis: run
    it again once, then report the dimension as not covered.
@@ -157,16 +166,18 @@ one read-only `Explore` subagent for it. The analysts and verifiers get
 1. Start one verifier per candidate: a read-only `Explore` subagent with a fresh
    context, at most 4 at a time, in batches, with the brief in
    [verify-brief.md](verify-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
-   prompt. Give it only the candidate's claim (title), consequence, evidence,
-   location and excerpt, proposed fix and gate, plus `contract.md` and the existing
-   issues. Never pass the analyst's reasoning, its `dropped:` list or other
+   prompt. Fill in `<owner/repo>` and the candidate's fields only: id, title,
+   location, excerpt, evidence, consequence, fix, contract gate, breaking, size,
+   measured and tests around it; plus `contract.md` and the existing issues. Never
+   pass the analyst's reasoning, its `covered:` or `dropped:` lists, or other
    candidates.
 2. Save each verdict to `$NOTES/verify/<id>.md`. A candidate survives only as
    `confirmed` with a confidence of 80 or more. Anything else is rejected, with its
    reason. A failed verification (broken format, says it changed something) counts
    as rejected, reason `unverified`, never as confirmed.
-3. Apply the verifier's corrections (a better gate, size or `breaking` value) and
-   write the survivors to `findings.md`.
+3. Apply the verifier's corrections (a better fix, gate or size) and write the
+   survivors to `findings.md`. Its `breaking:` value wins over the analyst's. A
+   confirmed finding with `breaking: yes` is *needs a breaking change*.
 
 ## Phase 6: Overview and pick
 
@@ -186,13 +197,14 @@ Mark *needs benchmark* and *needs a breaking change*. A *needs a breaking change
 finding can't be picked: it goes only to the final report.
 
 **Ask** which findings to plan, with multi-select questions in one dialog: the
-pickable findings in rank order, at most 4 per question and 4 questions. With more
-than 16, ask the top 16, then the rest in a follow-up dialog. Each option's
-description holds the evidence line and the size.
+pickable findings in rank order, 2 to 4 per question and at most 4 questions,
+spread evenly so no question has just 1. With more than 16, ask the top 16, then
+the rest in a follow-up dialog. With exactly one pickable finding, ask one
+single-select question: "Plan <id>" or "Don't plan". Each option's description
+holds the evidence line and the size.
 
-Zero findings: say so plainly, list the coverage (the dimensions, the hotspots
-analyzed, the candidates rejected and why), file nothing and stop. The same when
-the user picks none.
+Zero findings, none pickable, or none picked: say so plainly, skip the dialog and
+Phase 7, file nothing, and go to Finish.
 
 ## Phase 7: Plan
 
@@ -209,10 +221,11 @@ differences:
   - Each issue keeps the tests green, fits one reviewable PR, and names its
     contract gate (the checker command, or the manual check) in its acceptance
     criteria.
-- **Breaking fixes** are planned as expand-contract, as in `/plan-feature`'s
-  expand-migrate-contract rule: add the new API alongside the old one, deprecate
-  the old one, migrate the internal callers, and keep the behavior. Removing the
-  old API is out of scope. With no non-breaking path, the finding goes to the final
+- **Breaking fixes** are planned as a parallel change (`breaking:
+  expand-contract`), like `/plan-feature`'s expand-migrate-contract without the
+  contract step: add the new API alongside the old one, deprecate the old one,
+  migrate the internal callers, and keep the behavior. Removing the old API is out
+  of scope. With no non-breaking path, the finding goes to the final
   report as *needs a breaking change* and gets no issue.
 - ***Needs benchmark***: the issue's first step adds the benchmark, and its
   acceptance criteria state the improvement to show (for example "`BenchmarkBuild`
@@ -238,7 +251,7 @@ differences:
 Report briefly:
 
 - The issues and milestones created, with links, in dependency order, and which
-  issues can start now.
+  issues can start now; or that nothing was filed.
 - The findings left out as *needs a breaking change*, each with its evidence line.
 - The coverage: the dimensions (and any not covered), the hotspots analyzed, the
   tools and fallbacks used, and the rejected count with its main reasons.
