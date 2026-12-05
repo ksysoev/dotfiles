@@ -20,6 +20,7 @@
 # They work on GitHub issues and PRs, so work machines don't get them.
 "~/.claude/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/claude/skills/implement-issue" }
 "~/.claude/skills/plan-feature" = { source = "~/Documents/Dev/dotfiles/claude/skills/plan-feature" }
+"~/.claude/skills/review-issues" = { source = "~/Documents/Dev/dotfiles/claude/skills/review-issues" }
 "~/.claude/skills/work-backlog" = { source = "~/Documents/Dev/dotfiles/claude/skills/work-backlog" }
 
 # SSH: keys live in ~/.ssh, passphrases in the macOS Keychain. Host-specific

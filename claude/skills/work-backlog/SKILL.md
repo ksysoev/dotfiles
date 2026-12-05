@@ -278,10 +278,12 @@ After handling the events, decide whether to keep going:
   one unblocks: with `--no-merge`, the PRs to merge; otherwise, PRs waiting for a
   review (`waiting for review`) or blocked by GitHub, held and given-up PRs that
   blocked issues wait on, and the issues triage sent to `needs-review` in this run
-  (`triage.tsv`), each with its question. Don't repeat it on every event. Keep watching: a PR the
-  user approves or marks ready is still merged, and an issue whose `needs-review` the
-  user removes is started. If the user stops the run, the PRs still waiting stay open
-  for them, and running `/work-backlog` again picks up the reviewed issues.
+  (`triage.tsv`), each with its question, and that `/review-issues` (in another
+  session) goes through them with the user. Don't repeat it on every event. Keep
+  watching: a PR the user approves or marks ready is still merged, and an issue whose
+  `needs-review` the user (or `/review-issues`) removes is started. If the user stops
+  the run, the PRs still waiting stay open for them, and running `/work-backlog` again
+  picks up the reviewed issues.
 - **Stop** when no session is active, nothing is `ready`, and nothing blocked can
   ever unblock from this run (its blockers failed, are excluded, or are outside the
   queue and not moving). Then:
@@ -329,7 +331,8 @@ When the loop stops, or the user stops it, report:
 - a table of the issues: `#n | title | PR or reason | CI | merge state`;
 - the PRs you merged; the PRs you gave up on, each with its reason; held PRs (drafts);
 - the triaged issues from `triage.tsv`, by outcome: accepted (and whether they were
-  started), duplicates (`#n → #m`, closed), waiting for review (each with its question);
+  started), duplicates (`#n → #m`, closed), waiting for review (each with its
+  question, then one line: `/review-issues` goes through them with you);
 - what still waits and on which merges;
 - with `--idle-exit`: how long the run watched after the queue drained, and the
   issues that started while it watched (from `log.md`), or that it ended with no
