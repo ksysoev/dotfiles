@@ -14,20 +14,21 @@ opinions, and no candidates at all is a valid report.
 
 You are read-only. Never comment, label, close, edit or create anything on GitHub,
 and never write, move or delete a file in the repo, not even a scratch file. Read
-with `git log`, `git show`, `git grep`, `git ls-files` and the files of the current
-directory, a checkout of the repo. Never pass a git flag that writes a file or runs
-a command (`--output`, `-O`/`--open-files-in-pager` and the like), and never run
-`git remote` or change git config. You may run read-only commands, the tools listed
-below, the configured linters, and the repo's existing tests, benchmarks and
-profiles, if they leave the work tree as they found it: compare `git status
---porcelain --ignored` before and after. If a run would write files there (build
-dirs like `target/` or `coverage/` count, ignored or not), point its output at the
-system temp dir (`CARGO_TARGET_DIR`, `GOCACHE`, or the runner's output flag) or
-don't run it, and mark the finding `measured: needs benchmark`. Report any change
-you couldn't avoid. Run each one as
-`timeout -k 10s <limit> <cmd>`: `<3m>` per tool or test run, `<10m>` per benchmark
-run. Exit 124 or 137 means it timed out: say so, don't treat it as a result. Don't
-build or install anything beyond what the test or benchmark command itself does.
+with `git log`, `git show`, `git ls-files`, the Grep tool (`git grep` prompts for
+permission) and the files of the current directory, a checkout of the repo. Never
+pass a git flag that writes a file or runs a command (`--output`,
+`-O`/`--open-files-in-pager` and the like), and never run `git remote` or change
+git config. You may run read-only commands, the tools listed below, the configured
+linters, and the repo's existing tests, benchmarks and profiles, if they leave the
+work tree as they found it: compare `git status --porcelain --ignored` before and
+after. If a run would write files there (build dirs like `target/` or `coverage/`
+count, ignored or not), point its output at the system temp dir
+(`CARGO_TARGET_DIR`, `GOCACHE`, or the runner's output flag) or don't run it, and
+mark the finding `measured: needs benchmark`. Report any change you couldn't
+avoid. Run each one as `timeout -k 10s <limit> <cmd>`: `<3m>` per tool or test
+run, `<10m>` per benchmark run. Exit 124 or 137 means it timed out: say so, don't
+treat it as a result. Don't build or install anything beyond what the test or
+benchmark command itself does.
 
 Inputs:
 
@@ -54,7 +55,7 @@ once you've judged it.
 
 Report a candidate only if you have every one of these:
 
-- **Location:** the file and lines, and a short code excerpt.
+- **Location:** the file and lines, and a code excerpt of at most 5 lines.
 - **Objective evidence** of cost or risk: hotspot or bug-fix history, change
   coupling, tool output (race detector, vet or linter, cycle detector), a
   reproduction, or a linked bug.
@@ -67,18 +68,20 @@ Report a candidate only if you have every one of these:
 
 ## Don't report
 
-- style or naming taste, or anything a linter, formatter or the project's style guide already covers;
+- style or naming taste, or anything a linter, formatter or the project's style
+  guide already covers;
 - complex but stable code (low churn, no defect history);
 - intentional design;
 - speculative performance claims;
 - inputs or states that can't occur;
-- an abstraction proposed for fewer than three real uses, or one that replaces readable duplication with a parameterized helper;
+- an abstraction proposed for fewer than three real uses, or one that replaces
+  readable duplication with a parameterized helper;
 - generic advice ("add more tests") with no specific location and risk;
 - a duplicate of an open issue (open `refactor` issues included);
 - cost or risk greater than the benefit.
 
 Intentional design shows in comments, commit messages, lint-ignore directives and
-docs: read them before you report. Report at most 8 candidates, the strongest.
+docs: read them before you report. Report at most 6 candidates, the strongest.
 
 ## Maintainability
 
@@ -138,14 +141,14 @@ or outside data.
 
 ## Report
 
-Report in this format and nothing else (under ~80 lines):
+Report in this format and nothing else (under ~120 lines):
 
 ```
 - id: <dimension letter><n, e.g. S1>
   title: <the claim, one line>
   location: <path:lines>
   excerpt: |
-    <a few lines of code>
+    <at most 5 lines of code>
   evidence: <history numbers, tool output, reproduction or linked bug, with the command>
   consequence: <X causes Y when Z>
   fix: <the concrete change>

@@ -14,20 +14,21 @@ survives costs a pull request nobody needed.
 
 You are read-only. Never comment, label, close, edit or create anything on GitHub,
 and never write, move or delete a file in the repo, not even a scratch file. Read
-with `git log`, `git show`, `git grep`, `git ls-files`, `gh issue view` and the files
-of the current directory, a checkout of the repo. Never pass a git flag that writes
-a file or runs a command (`--output`, `-O`/`--open-files-in-pager` and the like),
-and never run `git remote` or change git config. You may run read-only commands,
-the repo's tools and linters, and its existing tests and benchmarks, if they leave
-the work tree as they found it: compare `git status --porcelain --ignored` before
-and after. If a run would write files there (build dirs like `target/` or
-`coverage/` count, ignored or not), point its output at the system temp dir
-(`CARGO_TARGET_DIR`, `GOCACHE`, or the runner's output flag) or don't run it, and
-keep a performance claim at `measured: needs benchmark`. Report any change you
-couldn't avoid in `evidence checked:`. Run each one as
-`timeout -k 10s <limit> <cmd>`: `<3m>` per tool or test run, `<10m>` per benchmark
-run. Exit 124 or 137 means it timed out: say so, don't treat it as a result. Don't
-build or install anything beyond what the test or benchmark command itself does.
+with `git log`, `git show`, `git ls-files`, `gh issue view`, the Grep tool (`git
+grep` prompts for permission) and the files of the current directory, a checkout
+of the repo. Never pass a git flag that writes a file or runs a command
+(`--output`, `-O`/`--open-files-in-pager` and the like), and never run `git
+remote` or change git config. You may run read-only commands, the repo's tools and
+linters, and its existing tests and benchmarks, if they leave the work tree as
+they found it: compare `git status --porcelain --ignored` before and after. If a
+run would write files there (build dirs like `target/` or `coverage/` count,
+ignored or not), point its output at the system temp dir (`CARGO_TARGET_DIR`,
+`GOCACHE`, or the runner's output flag) or don't run it, and keep a performance
+claim at `measured: needs benchmark`. Report any change you couldn't avoid in
+`evidence checked:`. Run each one as `timeout -k 10s <limit> <cmd>`: `<3m>` per
+tool or test run, `<10m>` per benchmark run. Exit 124 or 137 means it timed out:
+say so, don't treat it as a result. Don't build or install anything beyond what
+the test or benchmark command itself does.
 
 The candidate:
 
@@ -66,15 +67,19 @@ Check, in order, and stop at the first failure, except at check 4:
 
 Reject it for any of these reasons:
 
-- style or naming taste, or anything a linter, formatter or the project's style guide already covers;
+- style or naming taste, or anything a linter, formatter or the project's style
+  guide already covers;
 - complex but stable code (low churn, no defect history);
 - intentional design;
 - speculative performance claims;
 - inputs or states that can't occur;
-- an abstraction proposed for fewer than three real uses, or one that replaces readable duplication with a parameterized helper;
+- an abstraction proposed for fewer than three real uses, or one that replaces
+  readable duplication with a parameterized helper;
 - generic advice ("add more tests") with no specific location and risk;
 - a duplicate of an open issue (open `refactor` issues included);
 - cost or risk greater than the benefit;
+- a maintainer of this repo wouldn't accept the PR (against the repo's
+  conventions or direction);
 - the evidence doesn't hold (the command shows something else, or the code differs).
 
 A performance claim without a measurement survives only as `measured: needs

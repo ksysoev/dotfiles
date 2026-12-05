@@ -3,7 +3,7 @@ name: plan-refactor
 description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability and performance, keeps only the findings an independent verifier subagent confirms, lets the user pick, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
 argument-hint: "[path] [--focus maintainability,abstractions,stability,performance]"
 disable-model-invocation: true
-allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git grep *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
+allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
 ---
 
 # Plan refactorings from the state of the code
@@ -21,8 +21,9 @@ It is `/plan-feature` with the code's state as input. Its rules apply here and a
 not repeated: read [plan-feature](../plan-feature/SKILL.md) and its
 [issue templates](../plan-feature/issue-templates.md) (in
 `${CLAUDE_SKILL_DIR}/../plan-feature/`) before Phase 1: its ground rules and
-dialog rules apply from the start. This file says only what differs. Like `/plan-feature`, it plans and doesn't build: write no code and change
-no files in the work tree.
+dialog rules apply from the start. This file says only what differs. Like
+`/plan-feature`, it plans and doesn't build: write no code and change no files in
+the work tree.
 
 ## Ground rules
 
@@ -37,7 +38,8 @@ no files in the work tree.
   install, goes through the user's normal permission flow.
 - **Git reads stay reads.** Never pass `--output`, `-O`/`--open-files-in-pager` or
   any other flag that writes a file or runs a command, and never run `git remote`
-  (beyond `-v`) or `git config` changes. The briefs say the same.
+  (beyond `-v`) or `git config` changes. Search code with the Grep tool; `git grep`
+  isn't pre-approved, so it prompts. The briefs say the same.
 - **The public contract is fixed.** No drafted issue breaks it. A fix that would is
   planned as expand-contract, or reported as *needs a breaking change* with no issue.
 - **No quota.** Zero findings is a valid result. Never pad the list, and never show
@@ -57,8 +59,10 @@ reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
 1. **Arguments.** An optional path or package, and `--focus` with a comma list of
    dimensions: `maintainability`, `abstractions`, `stability`, `performance`, or
    their short names `maint`, `abstr`, `stab`, `perf`. Default: the whole repo and
-   all four. A path must hold tracked files (`git ls-files <path>`); if it doesn't,
-   or a dimension name is unknown, say so with the valid names and stop.
+   all four. Resolve a package or module name to its directory first (a Go import
+   path, a dotted Python module, a crate). The path must hold tracked files (`git
+   ls-files <path>`); if it doesn't, or a dimension name is unknown, say so with
+   the valid names and stop.
 2. **Repo.** `gh repo view --json nameWithOwner,hasIssuesEnabled`. A fork, a repo
    that isn't the user's, or disabled issues: **Ask** where to file, as in
    `/plan-feature` Phase 1.
@@ -98,10 +102,11 @@ If nothing useful is missing, skip the dialog. Otherwise **Ask** once, before th
 analysis, in one dialog of at most 4 multi-select questions, split by kind
 (complexity, contract check, dimension tools) or by ecosystem. Each question has at
 most 3 tools plus a "Skip, use the fallbacks" option; when more are missing, offer
-the most useful. Each tool option has its exact install command in the description (for example `go install golang.org/x/exp/cmd/apidiff@latest`,
-`brew install scc`, `cargo install cargo-semver-checks`, `pipx install griffe`). Install only global or user-level tools:
-never edit the repo's manifests or lock files. Each install goes through the normal
-permission flow.
+the most useful. Each tool option has its exact install command in the description
+(for example `go install golang.org/x/exp/cmd/apidiff@latest`, `brew install scc`,
+`cargo install cargo-semver-checks`, `pipx install griffe`). Install only global or
+user-level tools: never edit the repo's manifests or lock files. Each install goes
+through the normal permission flow.
 
 On a decline, or a failed install, fall back: git history plus lines of code or
 indentation for complexity. The issues then name the missing contract checker as
@@ -119,7 +124,11 @@ path when there is one:
 - bug-fix density: `git log --since=12.months -i -E
   --grep='(^|[^[:alnum:]])(fix(es|ed)?|bug|regression|revert)([^[:alnum:]]|$)'
   --format='--%H' --name-only -- <path>` (whole words, so not "prefix" or
-  "debug"), plus commits that reference a closed bug issue, counted per file;
+  "debug"), counted per file. When the repo has a bug label (`gh label list`), add
+  the commits that reference a closed bug issue: list them with `gh issue list
+  --state closed --label bug --limit 1000 --json number`, then count the commits
+  whose message has `#<n>` for one of those numbers. Without a bug label, only the
+  message grep counts;
 - change coupling: from the change-frequency output, the pairs of files that
   changed together in at least 50% of their commits (shared commits over the
   average of the two counts), with at least 10 shared commits. Coupling across
@@ -148,6 +157,10 @@ Phase 2, or the manual check. Do it yourself in a small repo; in a large one, st
 one read-only `Explore` subagent for it. The analysts and verifiers get
 `contract.md`.
 
+Here and in Phases 4 and 5, start each `Explore` subagent with `model` set to your
+own model: Explore can default to a smaller one, and the verdicts need the strongest
+reasoning.
+
 ## Phase 4: Analyze
 
 1. Start one read-only `Explore` subagent per dimension in focus, all in parallel
@@ -155,7 +168,8 @@ one read-only `Explore` subagent for it. The analysts and verifiers get
    [analysis-brief.md](analysis-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
    prompt. Fill in the placeholders: `<owner/repo>`, the dimension, the scope,
    `hotspots.md`, `contract.md`, the exclusions, the tools available, the existing
-   issues, and the time limits. Keep the shared rules and that dimension's section only.
+   issues, and the time limits. Keep the shared rules and that dimension's section
+   only.
 2. Save each report to `$NOTES/candidates/<dimension>.md` as it arrives. A report
    that breaks the format, or says it changed something, is a failed analysis: run
    it again once, then report the dimension as not covered.
@@ -175,9 +189,13 @@ one read-only `Explore` subagent for it. The analysts and verifiers get
    `confirmed` with a confidence of 80 or more. Anything else is rejected, with its
    reason. A failed verification (broken format, says it changed something) counts
    as rejected, reason `unverified`, never as confirmed.
-3. Apply the verifier's corrections (a better fix, gate or size) and write the
-   survivors to `findings.md`. Its `breaking:` value wins over the analyst's. A
-   confirmed finding with `breaking: yes` is *needs a breaking change*.
+3. Merge confirmed findings that share a location or root cause across dimensions
+   into one: keep the first id, the strongest evidence of each and both dimension
+   names, and note the merge.
+4. Apply every correction the verifier returns (fix, contract gate, size,
+   breaking, measured, tests around it): its value wins over the analyst's. Write
+   the survivors to `findings.md`. A confirmed finding with `breaking: yes` is
+   *needs a breaking change*.
 
 ## Phase 6: Overview and pick
 
@@ -196,15 +214,16 @@ Rejected: 11 (5 style or lint-covered, 3 complex but stable, 2 speculative perfo
 Mark *needs benchmark* and *needs a breaking change*. A *needs a breaking change*
 finding can't be picked: it goes only to the final report.
 
-**Ask** which findings to plan, with multi-select questions in one dialog: the
-pickable findings in rank order, 2 to 4 per question and at most 4 questions,
-spread evenly so no question has just 1. With more than 16, ask the top 16, then
-the rest in a follow-up dialog. With exactly one pickable finding, ask one
-single-select question: "Plan <id>" or "Don't plan". Each option's description
-holds the evidence line and the size.
+**Ask** which findings to plan, with multi-select questions: split the whole list
+of pickable findings, in rank order, into dialogs of at most 4 questions, each
+question with 2 to 4 options. Balance them across all the dialogs, never 1 alone:
+17 findings are 4+4+4+3, then 2 in a follow-up dialog. With exactly one pickable
+finding, ask one single-select question: "Plan <id>" or "Don't plan". Each
+option's description holds the evidence line and the size. If every question
+comes back with nothing selected, or the user says none, none are picked.
 
-Zero findings, none pickable, or none picked: say so plainly, skip the dialog and
-Phase 7, file nothing, and go to Finish.
+Zero findings, none pickable, or none picked: say so plainly, skip the dialog (or
+the rest of it) and Phase 7, file nothing, and go to Finish.
 
 ## Phase 7: Plan
 
@@ -213,6 +232,8 @@ differences:
 
 - **Grill** only on choices still open, for example which of two fixes, or whether
   to take an expand-contract path. Never on the evidence: the verifier settled it.
+  If the user declines the expand-contract path, the finding goes to Finish as
+  *needs a breaking change*, with no issue.
 - **Slicing:**
   - When the code to change is risky and poorly tested (`tests around it: poor` or
     `none`), characterization tests that pin the current behavior come first, as
