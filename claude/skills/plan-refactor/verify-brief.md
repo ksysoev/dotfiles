@@ -68,7 +68,8 @@ Check, in order, and stop at the first failure, except at check 4:
 Reject it for any of these reasons:
 
 - style or naming taste, or anything a linter, formatter or the project's style
-  guide already covers;
+  guide already covers (a linter warning the repo doesn't enforce counts as
+  covered only when the problem is style; a reproduced failure is evidence);
 - complex but stable code (low churn, no defect history);
 - intentional design;
 - speculative performance claims;

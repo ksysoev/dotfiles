@@ -40,6 +40,9 @@ the work tree.
   any other flag that writes a file or runs a command, and never run `git remote`
   (beyond `-v`) or `git config` changes. Search code with the Grep tool; `git grep`
   isn't pre-approved, so it prompts. The briefs say the same.
+- **Use the file tools.** Read files with Read and search with Grep and Glob, not
+  `cat`, `grep` or loops in Bash: those prompt, and the reads don't need to.
+  Writing the notes prompts once per file; that is expected.
 - **The public contract is fixed.** No drafted issue breaks it. A fix that would is
   planned as expand-contract, or reported as *needs a breaking change* with no issue.
 - **No quota.** Zero findings is a valid result. Never pad the list, and never show
@@ -65,7 +68,8 @@ reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
    the valid names and stop.
 2. **Repo.** `gh repo view --json nameWithOwner,hasIssuesEnabled`. A fork, a repo
    that isn't the user's, or disabled issues: **Ask** where to file, as in
-   `/plan-feature` Phase 1.
+   `/plan-feature` Phase 1. With no GitHub remote, **Ask** too: never search the
+   user's account for a repo to file in.
 3. **Exclusions.** Leave out of every count and every analysis:
    - generated files: a `Code generated ... DO NOT EDIT` header (or the
      ecosystem's equivalent), or `linguist-generated` in `.gitattributes`;

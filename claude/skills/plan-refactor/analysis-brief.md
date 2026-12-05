@@ -69,7 +69,8 @@ Report a candidate only if you have every one of these:
 ## Don't report
 
 - style or naming taste, or anything a linter, formatter or the project's style
-  guide already covers;
+  guide already covers (a linter warning the repo doesn't enforce counts as
+  covered only when the problem is style; a reproduced failure is evidence);
 - complex but stable code (low churn, no defect history);
 - intentional design;
 - speculative performance claims;
