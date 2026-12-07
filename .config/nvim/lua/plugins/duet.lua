@@ -21,6 +21,8 @@ return {
     opts = {
       -- Verbose log while developing: :lua vim.cmd.edit(require("duet.log").path())
       log_level = "debug",
+      -- Underline links in the agent's output that point to existing files.
+      links = { highlight = true },
     },
     -- stylua: ignore
     keys = {
