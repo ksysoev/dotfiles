@@ -165,7 +165,7 @@ one read-only `Explore` subagent for it. The analysts and verifiers get
 
 Here, in Phases 4 and 5 and in Phase 7's design step, start each `Explore`
 subagent with `model` set to your own model: Explore can default to a smaller
-one, and the verdicts need the strongest reasoning.
+one, and the verdicts and designs need the strongest reasoning.
 
 ## Phase 4: Analyze
 
@@ -260,8 +260,9 @@ differences:
      says it changed something, is a failed design: run it again once, then go on
      without it and say so. With fewer than two designs left there is nothing to
      compare: show the one left, if any, and **Ask** in one single-select question
-     whether to plan it, or to plan the finding without a designed interface (the
-     fix as the verifier left it).
+     whether to plan it (only when there is one), to plan the finding without a
+     designed interface (the fix as the verifier left it), or to leave the
+     finding out. Then skip to step 5.
   3. **Show** every design to the user, one after another: its interface, its
      usage example, what it hides, its dependencies and its trade-offs. Then
      compare them by depth (leverage per unit of interface), locality (where
@@ -269,21 +270,27 @@ differences:
      recommendation: one design, or a hybrid when parts of several combine well
      (say which part comes from which). Never recommend a design with `breaking:
      expand-contract` or `yes` over one that keeps the contract, and say plainly
-     which designs change it. Write a hybrid in the design report format to
-     `$NOTES/designs/<id>-hybrid.md` before you ask.
+     which designs change it. Write a hybrid in the design report format, with
+     `design: hybrid` and the strictest `breaking:` value of the designs it
+     borrows from, to `$NOTES/designs/<id>-hybrid.md` before you ask.
   4. **Ask** which design to plan, in one single-select question: the
      recommended design (or the hybrid) first, marked (Recommended), then the
      others, each option's description its one-line trade-off and its
      `breaking:` value. With 4 designs and a hybrid, leave out the weakest design,
-     which the user can still name. Write the choice, its design file and its
-     reason to `decisions.md`.
+     but never the only one with `breaking: no`; the user can still name it.
+  5. **Record** the choice in `decisions.md`: the design and its file, or
+     *without a designed interface*, or *left out*, with the reason. A finding
+     left out gets no issue.
 
-  The chosen interface shape and the call sites it replaces go into the
-  finding's issue (see *Templates*). A chosen design with `breaking:
+  A chosen design's interface shape and the call sites it replaces go into the
+  finding's issue (see *Templates*); a finding planned without a designed
+  interface is drafted like any other finding. A chosen design with `breaking:
   expand-contract` follows *Breaking fixes* below, and grilling asks whether to
   take that path. A chosen design with `breaking: yes` has no non-breaking path:
-  **Ask** whether to pick another design or leave the finding out; left out, it
-  goes to Finish as *needs a breaking change*, with no issue.
+  **Ask** whether to pick a design that keeps the contract (only if one is
+  left), to plan the verifier's fix without a designed interface, or to leave
+  the finding out; left out this way, it goes to Finish as *needs a breaking
+  change*, with no issue.
   The rest of this list applies to depth findings as to the others:
   characterization tests first, structural and behavioral changes split, and the
   contract gate in every issue.
@@ -317,8 +324,8 @@ differences:
   location, the excerpt with the commit it was read at, the history numbers or tool
   output, and the consequence. This replaces `/plan-feature`'s "no file paths or
   code" check for the evidence only; the solution and criteria still name modules
-  and behavior. A depth finding's *Solution* (or *What to build*) also holds the
-  interface shape the user chose, from its design file in `decisions.md` (types,
+  and behavior. When the user chose a design for a depth finding, its *Solution*
+  (or *What to build*) also holds that interface shape, from its design file in `decisions.md` (types,
   signatures, invariants, ordering and error modes), and the call sites it
   replaces, by path and function, each with what it shrinks to. The interface
   shape is `/plan-feature`'s exception for a shape the user decided on; the call

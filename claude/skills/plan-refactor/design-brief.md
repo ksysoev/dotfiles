@@ -3,7 +3,8 @@
 The brief for the read-only interface-design subagents. For each picked depth
 finding, one subagent per design constraint, each with a fresh context. Fill in the
 placeholders, keep only the section for that subagent's constraint (delete the
-other three), and pass it as the subagent's whole prompt.
+other three), and pass it as the subagent's whole prompt. The report format's
+`design: hybrid` is for the skill itself, when it writes down a hybrid.
 
 ---
 
@@ -121,7 +122,7 @@ adapters exist or the change needs.
 Report in this format and nothing else (under ~80 lines):
 
 ```
-<finding id> design: minimal | flexible | common caller | ports and adapters
+<finding id> design: minimal | flexible | common caller | ports and adapters | hybrid
 interface: |
   <types and signatures, in the repo's language>
   <invariants, ordering and error modes, in words>
