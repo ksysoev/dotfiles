@@ -142,12 +142,6 @@ while true; do
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
-    row="$(agent_status "$agents" "$id")"
-    rc=$?
-    IFS=$'\t' read -r cur kind sid at <<<"$row"
-    [ "$rc" -eq 1 ] && cur="gone" kind="none" sid="-" at="-"
-    [ "$sid" = "-" ] && sid=""
-    [ "$at" = "-" ] && at=""
     result="$common/implement-issue/$issue/result.md"
     new="$reported"
 
@@ -169,10 +163,13 @@ while true; do
         events+=("finished $issue $id $(head -n1 "$result")")
         new="finished" since="$(mtime "$result")"
       fi
-    elif [ "$rc" -eq 2 ]; then
-      # The agent list could not be read: the state is unknown, change nothing.
-      :
-    else
+    # Read the agent (and its transcript) only without a result. Status 2: the
+    # agent list could not be read, the state is unknown: change nothing.
+    elif row="$(agent_status "$agents" "$id")"; rc=$?; [ "$rc" -ne 2 ]; then
+      IFS=$'\t' read -r cur kind sid at <<<"$row"
+      [ "$rc" -eq 1 ] && cur="gone" kind="none" sid="-" at="-"
+      [ "$sid" = "-" ] && sid=""
+      [ "$at" = "-" ] && at=""
       case "$kind" in
         permission | dialog | question) cur="blocked" ;;
         *) [ "$cur" = "blocked" ] && cur="done" ;;
