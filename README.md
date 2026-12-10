@@ -251,7 +251,7 @@ To add a skill, add its folder here and a matching line under `[dotfiles]` in
 | Skill | Use |
 |---|---|
 | `/plan-feature <requirements \| file \| issue>` | Requirements → codebase research → grilling rounds → one issue, or several grouped under a milestone (one per phase for large features) with GitHub dependencies |
-| `/plan-refactor [path] [--focus <dims>]` | Code state → hotspot-ranked, read-only analysis of maintainability, abstractions, stability, performance and depth (shallow modules to deepen) → an independent verifier per finding → you pick → contract-safe issues labelled `refactor` |
+| `/plan-refactor [path] [--focus <dims>]` | Code state → hotspot-ranked, read-only analysis of maintainability, abstractions, stability, performance and depth (shallow modules to deepen) → an independent verifier per finding → you pick → for depth findings, parallel interface designs under different constraints to choose from → contract-safe issues labelled `refactor` |
 | `/review-issues [repo] [issue] [--milestone <m>]` | Goes through `needs-review` issues with you: read-only checks first, then dialog rounds per issue until it is rewritten ready to implement, closed, split or deferred |
 | `/implement-issue <issue> [rounds]` | GitHub issue → plan → branch → review/fix rounds → manual check → PR → green CI |
 | `/work-backlog [repo] [--milestone <m>] [--parallel <n>]` | Loops over the open backlog (or a milestone) in dependency order: one `/implement-issue` per issue in its own background session and worktree, waiting for merges to unblock the next wave |
