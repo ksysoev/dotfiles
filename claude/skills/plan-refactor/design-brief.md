@@ -27,7 +27,7 @@ The finding:
 
 ```
 <id, title, location, excerpt, evidence, consequence, fix, contract gate,
-breaking, size, tests around it>
+breaking, size, measured, tests around it>
 ```
 
 The frame (what the deep module must hide, the constraints its interface must

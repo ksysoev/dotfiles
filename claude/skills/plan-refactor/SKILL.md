@@ -53,8 +53,9 @@ Keep notes in
 (inside `.git`, never committed): `scope.md` (arguments, exclusions, existing
 issues), `contract.md`, `hotspots.md`, `candidates/<dimension>.md` (the analysts'
 reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
-`designs/<id>-frame.md` and `designs/<id>-<constraint>.md` (the interface designs
-of a depth finding), `decisions.md` (as in `/plan-feature`), and the drafts in `issues/NN-<slug>.md` and
+`designs/<id>-<frame, minimal, flexible, common-caller, ports-adapters or
+hybrid>.md` (a depth finding's interface designs), `decisions.md` (as in
+`/plan-feature`), and the drafts in `issues/NN-<slug>.md` and
 `milestones/<slug>.md`. They survive context compaction and let you publish with
 `--body-file`.
 
@@ -163,8 +164,8 @@ one read-only `Explore` subagent for it. The analysts and verifiers get
 `contract.md`.
 
 Here, in Phases 4 and 5 and in Phase 7's design step, start each `Explore`
-subagent with `model` set to your own model: Explore can default to a smaller one, and the verdicts need the strongest
-reasoning.
+subagent with `model` set to your own model: Explore can default to a smaller
+one, and the verdicts need the strongest reasoning.
 
 ## Phase 4: Analyze
 
@@ -254,26 +255,35 @@ differences:
      *minimize the interface*, *maximize flexibility* and *optimize for the most
      common caller*, plus *ports and adapters* only when the frame says a
      dependency crosses a seam. That makes 3 subagents, or 4. Save each report to
-     `$NOTES/designs/<id>-<constraint>.md`. A report that breaks the format, or
+     `$NOTES/designs/<id>-<slug>.md`, the slug `minimal`, `flexible`,
+     `common-caller` or `ports-adapters`. A report that breaks the format, or
      says it changed something, is a failed design: run it again once, then go on
-     without it and say so.
+     without it and say so. With fewer than two designs left there is nothing to
+     compare: show the one left, if any, and **Ask** in one single-select question
+     whether to plan it, or to plan the finding without a designed interface (the
+     fix as the verifier left it).
   3. **Show** every design to the user, one after another: its interface, its
      usage example, what it hides, its dependencies and its trade-offs. Then
      compare them by depth (leverage per unit of interface), locality (where
      change and bugs concentrate) and seam placement, and give an opinionated
      recommendation: one design, or a hybrid when parts of several combine well
-     (say which part comes from which).
+     (say which part comes from which). Never recommend a design with `breaking:
+     expand-contract` or `yes` over one that keeps the contract, and say plainly
+     which designs change it. Write a hybrid in the design report format to
+     `$NOTES/designs/<id>-hybrid.md` before you ask.
   4. **Ask** which design to plan, in one single-select question: the
      recommended design (or the hybrid) first, marked (Recommended), then the
-     others, each option's description its one-line trade-off. With 4 designs and
-     a hybrid, leave out the weakest design, which the user can still name. Write
-     the choice and its reason to `decisions.md`.
+     others, each option's description its one-line trade-off and its
+     `breaking:` value. With 4 designs and a hybrid, leave out the weakest design,
+     which the user can still name. Write the choice, its design file and its
+     reason to `decisions.md`.
 
   The chosen interface shape and the call sites it replaces go into the
   finding's issue (see *Templates*). A chosen design with `breaking:
-  expand-contract` or `yes` follows *Breaking fixes* below: it is planned as
-  expand-contract, or, if the user wants only that design and it has no
-  non-breaking path, the finding goes to Finish as *needs a breaking change*.
+  expand-contract` follows *Breaking fixes* below, and grilling asks whether to
+  take that path. A chosen design with `breaking: yes` has no non-breaking path:
+  **Ask** whether to pick another design or leave the finding out; left out, it
+  goes to Finish as *needs a breaking change*, with no issue.
   The rest of this list applies to depth findings as to the others:
   characterization tests first, structural and behavioral changes split, and the
   contract gate in every issue.
@@ -308,10 +318,11 @@ differences:
   output, and the consequence. This replaces `/plan-feature`'s "no file paths or
   code" check for the evidence only; the solution and criteria still name modules
   and behavior. A depth finding's *Solution* (or *What to build*) also holds the
-  interface shape the user chose, from its design report (types, signatures,
-  invariants, ordering and error modes), and the call sites it replaces, each with
-  what it shrinks to. This is `/plan-feature`'s exception for an interface shape
-  the user decided on.
+  interface shape the user chose, from its design file in `decisions.md` (types,
+  signatures, invariants, ordering and error modes), and the call sites it
+  replaces, by path and function, each with what it shrinks to. The interface
+  shape is `/plan-feature`'s exception for a shape the user decided on; the call
+  sites are exempt from its "no file paths" check like the evidence.
 - **Labels:** every issue gets `refactor`. If the repo lacks it, the labels
   question offers "Create `refactor`" (Recommended), whatever `/plan-feature`'s
   "fewer than 2 fit" rule says, and the printed drafts say it will be created.
