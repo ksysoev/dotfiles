@@ -1,0 +1,4 @@
+{"type":"user","timestamp":"2026-12-10T09:59:00.000Z","message":{"content":"Implement the issue."}}
+{"type":"assistant","timestamp":"2026-12-10T10:00:00.123Z","message":{"content":[{"type":"text","text":"Reading the code first."}]}}
+{"type":"assistant","isSidechain":true,"timestamp":"2026-12-10T10:01:00.456Z","message":{"content":[{"type":"text","text":"A subagent message."}]}}
+{"type":"assistant","timestamp":"2026-12-10T10:02:00.789Z","message":{"content":[{"type":"text","text":"I found two ways to do it.\n\n**QUESTION:** keep the old flag or drop it?\n\n1. Keep it (recommended).\n2. Drop it."}]}}
