@@ -1,0 +1,7 @@
+# Ghostty config: https://ghostty.org/docs/config/reference
+
+# macOS draws window and tab titles with the system font, which has no Nerd
+# Font glyphs, so icons in titles show as boxes. This font has them; the Propo
+# variant is proportional, so titles read like regular UI text.
+# Installed by brew-cask:font-0xproto-nerd-font in .config/mise/config.toml.
+window-title-font-family = "0xProto Nerd Font Propo"
