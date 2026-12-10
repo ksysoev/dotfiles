@@ -50,7 +50,9 @@ Check, in order, and stop at the first failure, except at check 5:
 1. **Is the evidence real?** Re-run the git or tool command it names and compare.
    Read the code at the location: does the excerpt match?
 2. **For a depth candidate (a `D` id): does it deepen?** Use the depth words as
-   the analysis used them: a module is **deep** when a lot of behavior sits
+   the analysis used them: a module's **interface** is everything a caller must
+   know to use it (signatures, but also invariants, ordering, error modes and
+   required configuration); a module is **deep** when a lot of behavior sits
    behind a small interface, **shallow** when its interface is nearly as complex
    as its implementation; a **seam** is where an interface lives, an **adapter**
    a concrete thing that satisfies it. Run the **deletion test** against the
@@ -60,9 +62,12 @@ Check, in order, and stop at the first failure, except at check 5:
    instead of only moving somewhere else. Check that the evidence from check 1
    is one of the objective signals: commits that keep touching the shallow
    modules together, bug fixes at their call sites, or several callers repeating
-   the same sequence of calls. If the fix adds a new seam, check that it has two
-   real adapters: ones that exist or that the change itself needs, not one and a
-   hypothetical.
+   the same sequence of calls; co-change must reach the change-coupling
+   thresholds (half of their commits, and 10 shared commits, or 5 with short
+   history). If the fix adds a new seam, a new place to swap implementations
+   such as a port for I/O, check that it has two real adapters: ones that exist
+   or that the change itself needs, not one and a hypothetical. Merging shallow
+   modules behind one interface doesn't add a seam by itself.
 3. **Can the input or state occur?** Trace it to a caller, a config value or
    outside data. A path only tests reach doesn't count.
 4. **Is it intended?** Read the comments around it, the commit messages that added
@@ -84,14 +89,18 @@ Reject it for any of these reasons:
 - style or naming taste, or anything a linter, formatter or the project's style
   guide already covers (a linter warning the repo doesn't enforce counts as
   covered only when the problem is style; a reproduced failure is evidence);
-- complex but stable code (low churn, no defect history);
+- complex but stable code (low churn, no defect history); a depth candidate whose
+  signal is several callers repeating the same sequence of calls is not stable
+  code in this sense: the cost is in every caller;
 - intentional design;
 - speculative performance claims;
 - inputs or states that can't occur;
 - a new helper or abstraction proposed for fewer than three real uses, or one
   that replaces readable duplication with a parameterized helper (consolidating
   modules that already exist into one deeper module is not a new abstraction and
-  is exempt), or a new seam with fewer than two real adapters;
+  is exempt), or a new seam with fewer than two real adapters (a seam here is a
+  new place to swap implementations, such as a port for I/O; the plain interface
+  of a consolidated module isn't one);
 - generic advice ("add more tests") with no specific location and risk;
 - a duplicate of an open issue (open `refactor` issues included);
 - cost or risk greater than the benefit;

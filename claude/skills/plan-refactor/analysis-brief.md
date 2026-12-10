@@ -71,14 +71,18 @@ Report a candidate only if you have every one of these:
 - style or naming taste, or anything a linter, formatter or the project's style
   guide already covers (a linter warning the repo doesn't enforce counts as
   covered only when the problem is style; a reproduced failure is evidence);
-- complex but stable code (low churn, no defect history);
+- complex but stable code (low churn, no defect history); a depth candidate whose
+  signal is several callers repeating the same sequence of calls is not stable
+  code in this sense: the cost is in every caller;
 - intentional design;
 - speculative performance claims;
 - inputs or states that can't occur;
 - a new helper or abstraction proposed for fewer than three real uses, or one
   that replaces readable duplication with a parameterized helper (consolidating
   modules that already exist into one deeper module is not a new abstraction and
-  is exempt), or a new seam with fewer than two real adapters;
+  is exempt), or a new seam with fewer than two real adapters (a seam here is a
+  new place to swap implementations, such as a port for I/O; the plain interface
+  of a consolidated module isn't one);
 - generic advice ("add more tests") with no specific location and risk;
 - a duplicate of an open issue (open `refactor` issues included);
 - cost or risk greater than the benefit.
@@ -112,15 +116,15 @@ to one side or cutting the dependency.
   concrete type, an order, a storage format) the abstraction claims to hide.
 - **Dependency cycles** between packages or modules, from the cycle detector or
   the imports.
-
-A pass-through layer belongs here when the fix is to remove it or inline it into
-its callers. When the fix is to merge it with its neighbors into one deeper
-module, it belongs to the depth dimension: don't report it here.
 - **The rule of three:** propose a new helper or abstraction only for three or
   more real, existing uses. Duplication that reads clearly is cheaper than the
   wrong abstraction. Consolidating modules that already exist into one deeper
   module is not a new abstraction, so the rule doesn't apply to it; a new seam
   needs two real adapters.
+
+A pass-through layer belongs here when the fix is to remove it or inline it into
+its callers. When the fix is to merge it with its neighbors into one deeper
+module, it belongs to the depth dimension: don't report it here.
 
 ## Stability
 
@@ -166,7 +170,9 @@ exactly this way:
   interface. **Shallow:** the interface is nearly as complex as the
   implementation.
 - **Seam:** where a module's interface lives, the place where behavior can change
-  without editing the callers.
+  without editing the callers. A *new seam* is a new place to swap
+  implementations (a port for I/O, a pluggable strategy); merging shallow
+  modules behind one interface doesn't add one by itself.
 - **Adapter:** a concrete thing that satisfies an interface at a seam.
 - **Leverage** is what callers get from depth; **locality** is what maintainers
   get: change, bugs and knowledge concentrate in one place.
@@ -175,6 +181,9 @@ exactly this way:
   deepening is worth it when complexity concentrates, not when it only moves.
 - **The interface is the test surface:** callers and tests cross the same seam.
 - **One adapter means a hypothetical seam, two mean a real one.**
+
+Start at the hotspots, then follow their callers: repeated call sequences often
+sit in files that rarely change.
 
 Signals:
 
@@ -195,9 +204,10 @@ A depth candidate meets the evidence bar above, and also:
   concentrate behind its interface and leave the callers. It fails when the
   complexity would only move to another place.
 - **has an objective signal**, with the command that shows it: commits that keep
-  touching the shallow modules together, bug fixes at their call sites, or several
-  callers repeating the same sequence of calls (name the callers and the grep or
-  read that shows it). For a depth candidate, this signal is the objective
+  touching the shallow modules together (at least the change-coupling thresholds
+  the hotspots use: half of their commits, and 10 shared commits, or 5 with short
+  history), bug fixes at their call sites, or several callers repeating the same
+  sequence of calls (name the callers and the grep or read that shows it). For a depth candidate, this signal is the objective
   evidence the bar above asks for.
 
 The fix names what moves behind the new interface and which call sites shrink.
