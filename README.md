@@ -9,9 +9,9 @@ the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
 | Section | What it manages |
 |---|---|
 | `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude; wsget *(home)*), pinned per machine in the gitignored `mise.lock` (`mise.home.lock` for the home ones) |
-| `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed); hugo, imagemagick and img2pdf *(home)* |
+| `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed), including the 0xProto Nerd Font; hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
-| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the Claude Code skills and the `~/.ssh/config` block *(home)* |
+| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the Claude Code skills and the `~/.ssh/config` block *(home)* |
 | `[vars]`, `[bootstrap.files]` | The [git identity](#git) *(work)*: asked for once, rendered into `~/.config/git-profile/` |
 | `[bootstrap.mise_shell_activate]` | mise shims in `~/.zprofile` for login shells and GUI apps |
 | `[bootstrap.macos.launchd.agents]` | Loads SSH keys from the macOS Keychain into the agent at login |
