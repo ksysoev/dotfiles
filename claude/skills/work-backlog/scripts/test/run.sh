@@ -92,9 +92,18 @@ sessions() {
   done <<<"$cases"
 }
 
+# With TICK_SEC=0 the watcher exits after one poll; the time limit is only a
+# guard against a hang, kept when no timeout command is installed.
+limit=()
+if command -v timeout >/dev/null; then
+  limit=(timeout 20)
+elif command -v gtimeout >/dev/null; then
+  limit=(gtimeout 20)
+fi
+
 run_watch() {
   TICK_SEC=0 POLL_SEC=1 READY_EVERY_SEC=999999 GATE_EVERY_SEC=999999 \
-    timeout 20 "$scripts/watch.sh" "$state" o/r "" 1 5 2>/dev/null
+    ${limit[@]+"${limit[@]}"} "$scripts/watch.sh" "$state" o/r "" 1 5 2>/dev/null
 }
 
 question_epoch="$(jq -n '"2026-12-10T10:02:00Z" | fromdateiso8601')"
