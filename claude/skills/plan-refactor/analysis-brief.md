@@ -2,7 +2,7 @@
 
 The brief for the read-only analysis subagents. One subagent per dimension, each
 with a fresh context. Fill in the placeholders, keep the shared rules and only the
-section for that dimension (delete the other three), and pass it as the subagent's
+section for that dimension (delete the other four), and pass it as the subagent's
 whole prompt.
 
 ---
@@ -75,8 +75,10 @@ Report a candidate only if you have every one of these:
 - intentional design;
 - speculative performance claims;
 - inputs or states that can't occur;
-- an abstraction proposed for fewer than three real uses, or one that replaces
-  readable duplication with a parameterized helper;
+- a new helper or abstraction proposed for fewer than three real uses, or one
+  that replaces readable duplication with a parameterized helper (consolidating
+  modules that already exist into one deeper module is not a new abstraction and
+  is exempt), or a new seam with fewer than two real adapters;
 - generic advice ("add more tests") with no specific location and risk;
 - a duplicate of an open issue (open `refactor` issues included);
 - cost or risk greater than the benefit.
@@ -92,9 +94,9 @@ docs: read them before you report. Report at most 6 candidates, the strongest.
   share a hidden dependency. Name the pair, the shared commits and what leaks.
 - **Bug-fix clusters:** code that keeps getting fixed has a design problem under
   the fixes. Read the fixes and name it.
-- **Shallow modules and information leakage:** an interface nearly as complex as
-  what it hides, or one design decision spread over several modules, so a change
-  to it needs edits in all of them. Show the commits that had to touch them all.
+
+Shallow modules and one design decision spread over several modules belong to
+the depth dimension: don't report them here.
 
 ## Abstractions
 
@@ -108,9 +110,11 @@ docs: read them before you report. Report at most 6 candidates, the strongest.
   concrete type, an order, a storage format) the abstraction claims to hide.
 - **Dependency cycles** between packages or modules, from the cycle detector or
   the imports.
-- **The rule of three:** propose a new abstraction only for three or more real,
-  existing uses. Duplication that reads clearly is cheaper than the wrong
-  abstraction.
+- **The rule of three:** propose a new helper or abstraction only for three or
+  more real, existing uses. Duplication that reads clearly is cheaper than the
+  wrong abstraction. Consolidating modules that already exist into one deeper
+  module is not a new abstraction, so the rule doesn't apply to it; a new seam
+  needs two real adapters.
 
 ## Stability
 
@@ -140,12 +144,64 @@ or outside data.
 - A hot path is one the hotspots, a profile or the contract's main flows show is
   used, not one that only looks slow.
 
+## Depth
+
+Look for deepening opportunities: several shallow modules that would be better as
+one deep module, with a lot of behavior behind a small interface. Use these words
+exactly this way:
+
+- **Module:** anything with an interface and an implementation: a function, a
+  type, a package, or a slice across them.
+- **Interface:** everything a caller must know to use the module correctly:
+  signatures, but also invariants, ordering, error modes and required
+  configuration.
+- **Depth:** leverage at the interface, how much behavior a caller or test gets
+  per unit of interface it has to learn. **Deep:** a lot of behavior behind a small
+  interface. **Shallow:** the interface is nearly as complex as the
+  implementation.
+- **Seam:** where a module's interface lives, the place where behavior can change
+  without editing the callers.
+- **Adapter:** a concrete thing that satisfies an interface at a seam.
+- **Leverage** is what callers get from depth; **locality** is what maintainers
+  get: change, bugs and knowledge concentrate in one place.
+- **Deletion test:** imagine deleting the module. If complexity vanishes, it was
+  a pass-through. If complexity reappears across N callers, it earns its keep. A
+  deepening is worth it when complexity concentrates, not when it only moves.
+- **The interface is the test surface:** callers and tests cross the same seam.
+- **One adapter means a hypothetical seam, two mean a real one.**
+
+Signals:
+
+- understanding one concept means bouncing between many small modules;
+- shallow modules and pass-through layers;
+- logic extracted only to be testable, while the bugs live in how callers
+  combine it;
+- one design decision spread over several modules that must change together
+  (information leakage);
+- code that is hard to test through its current interface.
+
+A depth candidate meets the evidence bar above, and also:
+
+- **passes the deletion test:** after the change, complexity concentrates behind
+  the new interface instead of moving to another place. Say what disappears from
+  the callers;
+- **has an objective signal**, with the command that shows it: commits that keep
+  touching the shallow modules together, bug fixes at their call sites, or several
+  callers repeating the same sequence of calls (name them).
+
+The fix names what moves behind the new interface and which call sites shrink.
+Don't design the interface: that comes later, when the finding is planned. A fix
+that adds a new seam names its two real adapters.
+
+Inlining a wrong abstraction back into its callers belongs to abstractions;
+consolidating existing shallow modules into one deeper module belongs here.
+
 ## Report
 
 Report in this format and nothing else (under ~120 lines):
 
 ```
-- id: <dimension letter><n, e.g. S1>
+- id: <dimension letter: M, A, S, P or D><n, e.g. S1>
   title: <the claim, one line>
   location: <path:lines>
   excerpt: |

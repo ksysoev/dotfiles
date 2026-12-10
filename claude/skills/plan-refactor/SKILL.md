@@ -1,7 +1,7 @@
 ---
 name: plan-refactor
-description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability and performance, keeps only the findings an independent verifier subagent confirms, lets the user pick, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
-argument-hint: "[path] [--focus maintainability,abstractions,stability,performance]"
+description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
+argument-hint: "[path] [--focus maintainability,abstractions,stability,performance,depth]"
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
 ---
@@ -60,12 +60,12 @@ reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
 ## Phase 1: Scope
 
 1. **Arguments.** An optional path or package, and `--focus` with a comma list of
-   dimensions: `maintainability`, `abstractions`, `stability`, `performance`, or
-   their short names `maint`, `abstr`, `stab`, `perf`. Default: the whole repo and
-   all four. Resolve a package or module name to its directory first (a Go import
-   path, a dotted Python module, a crate). The path must hold tracked files (`git
-   ls-files <path>`); if it doesn't, or a dimension name is unknown, say so with
-   the valid names and stop.
+   dimensions: `maintainability`, `abstractions`, `stability`, `performance`,
+   `depth`, or their short names `maint`, `abstr`, `stab`, `perf`, `depth`.
+   Default: the whole repo and all five. Resolve a package or module name to its
+   directory first (a Go import path, a dotted Python module, a crate). The path
+   must hold tracked files (`git ls-files <path>`); if it doesn't, or a dimension
+   name is unknown, say so with the valid names and stop.
 2. **Repo.** `gh repo view --json nameWithOwner,hasIssuesEnabled`. A fork, a repo
    that isn't the user's, or disabled issues: **Ask** where to file, as in
    `/plan-feature` Phase 1. With no GitHub remote, **Ask** too: never search the
@@ -168,7 +168,7 @@ reasoning.
 ## Phase 4: Analyze
 
 1. Start one read-only `Explore` subagent per dimension in focus, all in parallel
-   (at most 4), each with a fresh context and the brief in
+   (at most 5, one per dimension), each with a fresh context and the brief in
    [analysis-brief.md](analysis-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
    prompt. Fill in the placeholders: `<owner/repo>`, the dimension, the scope,
    `hotspots.md`, `contract.md`, the exclusions, the tools available, the existing
@@ -177,7 +177,7 @@ reasoning.
 2. Save each report to `$NOTES/candidates/<dimension>.md` as it arrives. A report
    that breaks the format, or says it changed something, is a failed analysis: run
    it again once, then report the dimension as not covered.
-3. Give every candidate an id by dimension: `M1`, `A1`, `S1`, `P1` and so on.
+3. Give every candidate an id by dimension: `M1`, `A1`, `S1`, `P1`, `D1` and so on.
 
 ## Phase 5: Verify
 
@@ -209,6 +209,7 @@ count with its main reasons:
 ```
 S1 stability       store/save.go  WriteFile error ignored; 9 bug-fix commits in 12 months   S
 M2 maintainability api/handler    top hotspot, coupled with store/ in 14 of 18 commits     M
+D1 depth           config/*.go    4 shallow loaders, changed together in 9 of 11 commits   M
 P1 performance     index.Build    O(n²) over input lines; needs benchmark                  M
 A3 abstractions    render.Opts    needs a breaking change: exported struct field           -
 

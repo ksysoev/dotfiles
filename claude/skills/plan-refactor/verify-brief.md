@@ -64,6 +64,16 @@ Check, in order, and stop at the first failure, except at check 4:
    own conventions and history, not general taste.
 7. **Is it a duplicate?** Read the body of any open issue that looks close
    (`gh issue view <n>`).
+8. **For a depth candidate (a `D` id): does it deepen?** A module is deep when a
+   lot of behavior sits behind a small interface, and shallow when its interface
+   is nearly as complex as its implementation. Re-run the deletion test against
+   the code: imagine the shallow modules merged behind the new interface, and
+   check that complexity disappears from the callers named in the fix instead of
+   moving somewhere else. Re-run the command behind the objective signal
+   (co-change commits, bug fixes at call sites, or callers repeating the same
+   call sequence) and check it shows what the candidate says. If the fix adds a
+   new seam, check that it has two real adapters (concrete things that satisfy
+   the interface), not one and a hypothetical.
 
 Reject it for any of these reasons:
 
@@ -74,14 +84,19 @@ Reject it for any of these reasons:
 - intentional design;
 - speculative performance claims;
 - inputs or states that can't occur;
-- an abstraction proposed for fewer than three real uses, or one that replaces
-  readable duplication with a parameterized helper;
+- a new helper or abstraction proposed for fewer than three real uses, or one
+  that replaces readable duplication with a parameterized helper (consolidating
+  modules that already exist into one deeper module is not a new abstraction and
+  is exempt), or a new seam with fewer than two real adapters;
 - generic advice ("add more tests") with no specific location and risk;
 - a duplicate of an open issue (open `refactor` issues included);
 - cost or risk greater than the benefit;
 - a maintainer of this repo wouldn't accept the PR (against the repo's
   conventions or direction);
-- the evidence doesn't hold (the command shows something else, or the code differs).
+- the evidence doesn't hold (the command shows something else, or the code differs);
+- for a depth candidate: the complexity would only move, not concentrate (it
+  fails the deletion test), it has no objective signal, or its new seam has fewer
+  than two real adapters.
 
 A performance claim without a measurement survives only as `measured: needs
 benchmark`, and only for a clear algorithmic problem in a hot path with large n.
