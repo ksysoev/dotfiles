@@ -45,35 +45,39 @@ The public contract, which no fix may break:
 
 Open issues, `refactor` ones first: `<number  title, one per line, or "none">`
 
-Check, in order, and stop at the first failure, except at check 4:
+Check, in order, and stop at the first failure, except at check 5:
 
 1. **Is the evidence real?** Re-run the git or tool command it names and compare.
    Read the code at the location: does the excerpt match?
-2. **Can the input or state occur?** Trace it to a caller, a config value or
+2. **For a depth candidate (a `D` id): does it deepen?** Use the depth words as
+   the analysis used them: a module is **deep** when a lot of behavior sits
+   behind a small interface, **shallow** when its interface is nearly as complex
+   as its implementation; a **seam** is where an interface lives, an **adapter**
+   a concrete thing that satisfies it. Run the **deletion test** against the
+   code: delete each shallow module in your head and see whether its complexity
+   vanishes or reappears in its callers; then check that, merged behind the
+   new interface, that complexity would leave the callers named in the fix
+   instead of only moving somewhere else. Check that the evidence from check 1
+   is one of the objective signals: commits that keep touching the shallow
+   modules together, bug fixes at their call sites, or several callers repeating
+   the same sequence of calls. If the fix adds a new seam, check that it has two
+   real adapters: ones that exist or that the change itself needs, not one and a
+   hypothetical.
+3. **Can the input or state occur?** Trace it to a caller, a config value or
    outside data. A path only tests reach doesn't count.
-3. **Is it intended?** Read the comments around it, the commit messages that added
+4. **Is it intended?** Read the comments around it, the commit messages that added
    it (`git log -L` or `git log -S`), lint-ignore directives and the docs.
-4. **Does the fix keep the contract?** Check it against the contract above. If it
+5. **Does the fix keep the contract?** Check it against the contract above. If it
    doesn't, is there an expand-contract path (add the new alongside the old,
    deprecate the old, migrate internal callers, keep behavior)? If there is none,
    don't stop: carry on with the other checks, and confirm a real problem with
    `breaking: yes`.
-5. **Is the benefit worth the cost?** Weigh the consequence against the size of
+6. **Is the benefit worth the cost?** Weigh the consequence against the size of
    the fix and the risk of the change.
-6. **Would a senior maintainer of this repo accept the PR?** Judge by the repo's
+7. **Would a senior maintainer of this repo accept the PR?** Judge by the repo's
    own conventions and history, not general taste.
-7. **Is it a duplicate?** Read the body of any open issue that looks close
+8. **Is it a duplicate?** Read the body of any open issue that looks close
    (`gh issue view <n>`).
-8. **For a depth candidate (a `D` id): does it deepen?** A module is deep when a
-   lot of behavior sits behind a small interface, and shallow when its interface
-   is nearly as complex as its implementation. Re-run the deletion test against
-   the code: imagine the shallow modules merged behind the new interface, and
-   check that complexity disappears from the callers named in the fix instead of
-   moving somewhere else. Re-run the command behind the objective signal
-   (co-change commits, bug fixes at call sites, or callers repeating the same
-   call sequence) and check it shows what the candidate says. If the fix adds a
-   new seam, check that it has two real adapters (concrete things that satisfy
-   the interface), not one and a hypothetical.
 
 Reject it for any of these reasons:
 

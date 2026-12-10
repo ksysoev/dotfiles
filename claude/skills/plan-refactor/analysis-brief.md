@@ -95,8 +95,10 @@ docs: read them before you report. Report at most 6 candidates, the strongest.
 - **Bug-fix clusters:** code that keeps getting fixed has a design problem under
   the fixes. Read the fixes and name it.
 
-Shallow modules and one design decision spread over several modules belong to
-the depth dimension: don't report them here.
+Shallow modules, and coupled modules whose fix is to merge them into one deeper
+module, belong to the depth dimension: don't report them here. Report change
+coupling here when its fix is something else, such as moving the leaked decision
+to one side or cutting the dependency.
 
 ## Abstractions
 
@@ -110,6 +112,10 @@ the depth dimension: don't report them here.
   concrete type, an order, a storage format) the abstraction claims to hide.
 - **Dependency cycles** between packages or modules, from the cycle detector or
   the imports.
+
+A pass-through layer belongs here when the fix is to remove it or inline it into
+its callers. When the fix is to merge it with its neighbors into one deeper
+module, it belongs to the depth dimension: don't report it here.
 - **The rule of three:** propose a new helper or abstraction only for three or
   more real, existing uses. Duplication that reads clearly is cheaper than the
   wrong abstraction. Consolidating modules that already exist into one deeper
@@ -182,16 +188,27 @@ Signals:
 
 A depth candidate meets the evidence bar above, and also:
 
-- **passes the deletion test:** after the change, complexity concentrates behind
-  the new interface instead of moving to another place. Say what disappears from
-  the callers;
+- **passes the deletion test:** delete each shallow module in your head. If its
+  complexity vanishes, it is a pass-through; if it reappears in its callers,
+  those callers now share the complexity the module failed to hide. Then imagine
+  the proposed deeper module: the candidate passes when that complexity would
+  concentrate behind its interface and leave the callers. It fails when the
+  complexity would only move to another place.
 - **has an objective signal**, with the command that shows it: commits that keep
   touching the shallow modules together, bug fixes at their call sites, or several
-  callers repeating the same sequence of calls (name them).
+  callers repeating the same sequence of calls (name the callers and the grep or
+  read that shows it). For a depth candidate, this signal is the objective
+  evidence the bar above asks for.
 
 The fix names what moves behind the new interface and which call sites shrink.
 Don't design the interface: that comes later, when the finding is planned. A fix
-that adds a new seam names its two real adapters.
+that adds a new seam names its two real adapters: ones that exist, or that the
+change itself needs, never one imagined for later.
+
+Report a depth candidate in the same format as any other: the objective signal
+and its command go in `evidence:`; the deletion test's result (what disappears
+from the callers) in `consequence:`; what moves behind the new interface, which
+call sites shrink and any new seam's two adapters in `fix:`.
 
 Inlining a wrong abstraction back into its callers belongs to abstractions;
 consolidating existing shallow modules into one deeper module belongs here.
