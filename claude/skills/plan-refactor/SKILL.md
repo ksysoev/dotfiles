@@ -1,6 +1,6 @@
 ---
 name: plan-refactor
-description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
+description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, designs the interface of each picked depth finding with parallel design subagents for the user to choose from, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
 argument-hint: "[path] [--focus maintainability,abstractions,stability,performance,depth]"
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
@@ -53,7 +53,8 @@ Keep notes in
 (inside `.git`, never committed): `scope.md` (arguments, exclusions, existing
 issues), `contract.md`, `hotspots.md`, `candidates/<dimension>.md` (the analysts'
 reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
-`decisions.md` (as in `/plan-feature`), and the drafts in `issues/NN-<slug>.md` and
+`designs/<id>-frame.md` and `designs/<id>-<constraint>.md` (the interface designs
+of a depth finding), `decisions.md` (as in `/plan-feature`), and the drafts in `issues/NN-<slug>.md` and
 `milestones/<slug>.md`. They survive context compaction and let you publish with
 `--body-file`.
 
@@ -161,8 +162,8 @@ Phase 2, or the manual check. Do it yourself in a small repo; in a large one, st
 one read-only `Explore` subagent for it. The analysts and verifiers get
 `contract.md`.
 
-Here and in Phases 4 and 5, start each `Explore` subagent with `model` set to your
-own model: Explore can default to a smaller one, and the verdicts need the strongest
+Here, in Phases 4 and 5 and in Phase 7's design step, start each `Explore`
+subagent with `model` set to your own model: Explore can default to a smaller one, and the verdicts need the strongest
 reasoning.
 
 ## Phase 4: Analyze
@@ -235,6 +236,48 @@ the rest of it) and Phase 7, file nothing, and go to Finish.
 Plan the picked findings with `/plan-feature` Phases 2 to 5, with these
 differences:
 
+- **Design the interface of each picked depth finding first.** A depth finding (a
+  `D<n>` id, or a merged finding that names depth) is the only kind that gets
+  this step; when none is picked, skip it and start no design subagent. Take the
+  picked depth findings one at a time, before grilling and slicing, so
+  `/implement-issue` builds a decided interface instead of inventing one:
+  1. **Frame** the problem for the user in a few lines, and save it to
+     `$NOTES/designs/<id>-frame.md`: what the deep module must hide, the
+     constraints its interface must meet (the public contract from `contract.md`,
+     and the callers it must serve), and the dependencies behind the seam. Say
+     whether any of them cross a seam: I/O, network or external services.
+  2. **Design it twice, or more.** Start read-only `Explore` subagents in
+     parallel, each with a fresh context and the brief in
+     [design-brief.md](design-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
+     prompt. Fill in `<owner/repo>`, the finding's fields from `findings.md`, the
+     frame and `contract.md`, and keep one constraint section per subagent:
+     *minimize the interface*, *maximize flexibility* and *optimize for the most
+     common caller*, plus *ports and adapters* only when the frame says a
+     dependency crosses a seam. That makes 3 subagents, or 4. Save each report to
+     `$NOTES/designs/<id>-<constraint>.md`. A report that breaks the format, or
+     says it changed something, is a failed design: run it again once, then go on
+     without it and say so.
+  3. **Show** every design to the user, one after another: its interface, its
+     usage example, what it hides, its dependencies and its trade-offs. Then
+     compare them by depth (leverage per unit of interface), locality (where
+     change and bugs concentrate) and seam placement, and give an opinionated
+     recommendation: one design, or a hybrid when parts of several combine well
+     (say which part comes from which).
+  4. **Ask** which design to plan, in one single-select question: the
+     recommended design (or the hybrid) first, marked (Recommended), then the
+     others, each option's description its one-line trade-off. With 4 designs and
+     a hybrid, leave out the weakest design, which the user can still name. Write
+     the choice and its reason to `decisions.md`.
+
+  The chosen interface shape and the call sites it replaces go into the
+  finding's issue (see *Templates*). A chosen design with `breaking:
+  expand-contract` or `yes` follows *Breaking fixes* below: it is planned as
+  expand-contract, or, if the user wants only that design and it has no
+  non-breaking path, the finding goes to Finish as *needs a breaking change*.
+  The rest of this list applies to depth findings as to the others:
+  characterization tests first, structural and behavioral changes split, and the
+  contract gate in every issue.
+
 - **Grill** only on choices still open, for example which of two fixes, or whether
   to take an expand-contract path. Never on the evidence: the verifier settled it.
   If the user declines the expand-contract path, the finding goes to Finish as
@@ -264,7 +307,11 @@ differences:
   location, the excerpt with the commit it was read at, the history numbers or tool
   output, and the consequence. This replaces `/plan-feature`'s "no file paths or
   code" check for the evidence only; the solution and criteria still name modules
-  and behavior.
+  and behavior. A depth finding's *Solution* (or *What to build*) also holds the
+  interface shape the user chose, from its design report (types, signatures,
+  invariants, ordering and error modes), and the call sites it replaces, each with
+  what it shrinks to. This is `/plan-feature`'s exception for an interface shape
+  the user decided on.
 - **Labels:** every issue gets `refactor`. If the repo lacks it, the labels
   question offers "Create `refactor`" (Recommended), whatever `/plan-feature`'s
   "fewer than 2 fit" rule says, and the printed drafts say it will be created.
