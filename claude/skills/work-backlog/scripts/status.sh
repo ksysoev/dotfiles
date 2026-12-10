@@ -25,7 +25,7 @@
 # (retried), held: draft, sent back n/2, sent back (behind), merge failed,
 # gave up (<kind>) or merged, as in
 # `#23 red · sent back 1/2`. Phase is merged once merge.sh merged it.
-# Blocked on tells a permission prompt from a plain-text question (which the
+# Blocked on tells a permission request from a plain-text question (which the
 # coordinator answers) and a dialog (which needs you), a worker still stuck
 # after an answer (watch.sh's still-blocked), and, for a worker that went on,
 # the newest answer recorded in <state-dir>/answers.tsv (by the coordinator
@@ -47,6 +47,8 @@ repo="${2:?missing repo}"
 milestone="${3:-}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=SCRIPTDIR/lib/agent.sh
+. "$here/lib/agent.sh"
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
@@ -61,7 +63,6 @@ touch "$titles"
 agents="$(claude agents --json --all 2>/dev/null)"
 agents_ok=1
 if ! jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1; then
-  agents='[]'
   agents_ok=0
 fi
 prs="$(gh pr list -R "$repo" --state all --limit 200 \
@@ -203,13 +204,12 @@ while IFS=$'\t' read -r issue id reported _; do
   [ -z "${issue:-}" ] && continue
   rows=$((rows + 1))
   notes="$common/implement-issue/$issue"
-  row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
-    | "\(.state // "gone")\t\(.waitingFor // "")\t\(.sessionId // "")"' <<<"$agents")"
-  cur="${row%%$'\t'*}"
-  [ "$agents_ok" -eq 0 ] && cur="?"
-  sid="${row##*$'\t'}"
-  waiting="${row#*$'\t'}"
-  waiting="${waiting%$'\t'*}"
+  row="$(agent_status "$agents" "$id")"
+  rc=$?
+  IFS=$'\t' read -r cur kind sid _ <<<"$row"
+  [ "$rc" -eq 1 ] && cur="gone" kind="none" sid=""
+  [ "$rc" -eq 2 ] && cur="?" kind="none" sid=""
+  [ "$sid" = "-" ] && sid=""
 
   phase=""
   result=""
@@ -262,15 +262,12 @@ while IFS=$'\t' read -r issue id reported _; do
     blocked="?"
   elif [ "${reported%%:*}" = "still-blocked" ] && { [ "$cur" = "blocked" ] || [ "$cur" = "done" ]; }; then
     blocked="still blocked after answer: claude attach $id"
-  elif [ "$cur" = "blocked" ] && [ -n "$waiting" ]; then
-    case "$waiting" in
-      "permission prompt" | "sandbox request" | "worker request" | "goal proposal")
-        blocked="permission prompt: claude attach $id"
-        ;;
-      *) blocked="needs you: claude attach $id" ;;
-    esac
+  elif [ "$cur" = "blocked" ] && [ "$kind" = "permission" ]; then
+    blocked="permission prompt: claude attach $id"
+  elif [ "$cur" = "blocked" ] && [ "$kind" = "dialog" ]; then
+    blocked="needs you: claude attach $id"
   elif { [ "$cur" = "blocked" ] || [ "$cur" = "done" ]; } && [ "$reported" = "needs-input:question" ]; then
-    # A QUESTION: message (watch.sh); without it, blocked with no waitingFor is idle.
+    # A question message (watch.sh); without it, blocked with no waitingFor is idle.
     blocked="question: coordinator is answering"
   elif [ "$reported" = "ended" ] || [ "$cur" = "failed" ] || [ "$cur" = "stopped" ] || [ "$cur" = "gone" ]; then
     blocked="ended ($cur) with no result: claude attach $id"
