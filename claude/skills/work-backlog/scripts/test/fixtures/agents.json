@@ -1,0 +1,12 @@
+[
+  {"id": "perm-prompt", "state": "blocked", "waitingFor": "permission prompt", "sessionId": "s-perm-prompt"},
+  {"id": "perm-sandbox", "state": "blocked", "waitingFor": "sandbox request", "sessionId": "s-perm-sandbox"},
+  {"id": "perm-worker", "state": "blocked", "waitingFor": "worker request", "sessionId": "s-perm-worker"},
+  {"id": "perm-goal", "state": "blocked", "waitingFor": "goal proposal", "sessionId": "s-perm-goal"},
+  {"id": "dialog", "state": "blocked", "waitingFor": "question", "sessionId": "s-dialog"},
+  {"id": "q-done", "state": "done", "sessionId": "s-question"},
+  {"id": "q-blocked", "state": "blocked", "waitingFor": "", "sessionId": "s-question-blocked"},
+  {"id": "idle-blocked", "state": "blocked", "sessionId": "s-plain"},
+  {"id": "old-q", "state": "done", "sessionId": "s-old-question"},
+  {"id": "working", "state": "working", "sessionId": "s-working"}
+]

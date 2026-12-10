@@ -7,66 +7,36 @@
 #
 #   <text, at most 40 lines>
 #
-# kind comes from `claude agents --json --all`: a blocked session waiting on
-# a "permission prompt", "sandbox request", "worker request" or "goal
-# proposal" is permission, any other waitingFor is a dialog (the question
-# tool). A blocked session with no waitingFor, or a done one, is a question
-# when its last message has a line starting with QUESTION: (after spaces,
-# #, * or _); without it the turn just ended. Any other session is none, one
-# that can't be found (or a failing claude) is unknown.
+# kind comes from `claude agents --json --all` and the session transcript,
+# by the rules in lib/agent.sh: permission (it asks for a permission),
+# dialog (the question tool), question (it asked in plain text and ended its
+# turn) or none (a turn that just ended, or not blocked). One that can't be
+# found (or a failing claude) is unknown.
 #
 # For a question, the text is the last assistant text block of the session
 # transcript (${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/<sessionId>.jsonl);
 # a longer one keeps its first 5 and last 34 lines, where the ask usually is.
-# For a dialog or permission prompt, which aren't in the transcript yet, or
+# For a dialog or a permission request, which aren't in the transcript yet, or
 # when the transcript has no text, it is the tail of `claude logs <id>` with
 # the terminal escape sequences stripped.
 set -uo pipefail
 
 id="${1:?usage: pending.sh <session-id>}"
-projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 max=40
 
+here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=SCRIPTDIR/lib/agent.sh
+. "$here/lib/agent.sh"
+
 agents="$(claude agents --json --all 2>/dev/null)"
-if ! jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1; then
+if ! row="$(agent_status "$agents" "$id")"; then
   echo "kind: unknown"
   exit 0
 fi
-row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
-  | if . == null then "unknown" else "\(.state // "")\t\(.waitingFor // "")\t\(.sessionId // "")" end' <<<"$agents")"
-cur="${row%%$'\t'*}"
-sid="${row##*$'\t'}"
-waiting="${row#*$'\t'}"
-waiting="${waiting%$'\t'*}"
+IFS=$'\t' read -r _ kind sid _ <<<"$row"
 
 transcript=""
-if [ "$cur" != "unknown" ] && [ -n "$sid" ]; then
-  for f in "$projects"/*/"$sid".jsonl; do
-    [ -f "$f" ] && transcript="$f" && break
-  done
-fi
-
-# asked_in_text: a line of the transcript's last assistant entry starts with
-# QUESTION:.
-asked_in_text() {
-  [ -n "$transcript" ] || return 1
-  [ "$(jq -c 'select(.type == "assistant" and .isSidechain != true)
-    | [.message.content[]? | select(.type == "text") | .text] | join("\n")
-    | test("(^|\\n)[ \\t#*_]*QUESTION:")' "$transcript" 2>/dev/null | tail -n 1)" = "true" ]
-}
-
-case "$cur" in
-  unknown) kind="unknown" ;;
-  blocked)
-    case "$waiting" in
-      "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
-      "") if asked_in_text; then kind="question"; else kind="none"; fi ;;
-      *) kind="dialog" ;;
-    esac
-    ;;
-  done) if asked_in_text; then kind="question"; else kind="none"; fi ;;
-  *) kind="none" ;;
-esac
+[ "$sid" != "-" ] && transcript="$(agent_transcript "$sid")"
 
 echo "kind: $kind"
 case "$kind" in none | unknown) exit 0 ;; esac

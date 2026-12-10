@@ -7,12 +7,10 @@
 #   finished <issue> <session> <first line of result.md>
 #   needs-input <issue> <session> <kind>
 #                                      the session is waiting for input; kind is
-#                                      permission (a permission prompt, sandbox or
-#                                      worker request, goal proposal), question (it
-#                                      asked in plain text and ended its turn: its
-#                                      last message has a line starting with
-#                                      QUESTION:, blocked with no waitingFor or
-#                                      done) or dialog (it used the question dialog)
+#                                      permission (it asks for a permission),
+#                                      question (it asked in plain text and ended
+#                                      its turn) or dialog (it used the question
+#                                      dialog); the rules are in lib/agent.sh
 #   still-blocked <issue> <session>    still blocked ANSWER_WAIT_MIN minutes
 #                                      (default 10) after an answer was recorded
 #                                      in answers.tsv for this block
@@ -39,8 +37,12 @@
 # transcript has an assistant entry from after the answer (the worker took
 # the answer and stopped again) or, with no answer, from after the block
 # started (a prompt approved in `claude attach`, then another one).
-# Blocked with no waitingFor and no QUESTION: line is a turn that ended
-# normally: it counts as idle, like done.
+# Blocked with no waitingFor and no question is a turn that ended normally:
+# it counts as idle, like done.
+#
+# When `claude agents` fails, the workers' states are unknown for that poll:
+# they get no event (no ended) and their sessions.tsv rows stay as they are;
+# the next poll tries again.
 #
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
 # which implement-issue writes as its very last step. A session can look idle
@@ -94,12 +96,13 @@ ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
 TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=SCRIPTDIR/lib/agent.sh
+. "$here/lib/agent.sh"
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 answers="$state/answers.tsv"
 prs="$state/prs.tsv"
-projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 touch "$sessions" "$handled"
 
 # mtime <file>: modification time in epoch seconds (BSD stat, then GNU stat).
@@ -114,23 +117,6 @@ mtime() {
 # PR back to fix (state fixing), else nothing.
 fixed_since() {
   awk -F'\t' -v n="$1" '$1 == n && $4 == "fixing" {print $7; exit}' "$prs" 2>/dev/null
-}
-
-# last_assistant <sessionId>: "<epoch>\t<q>" for the transcript's last
-# assistant entry, where q is 1 when a line of its text starts with QUESTION:
-# (after spaces, #, * or _).
-last_assistant() {
-  local f
-  for f in "$projects"/*/"$1".jsonl; do
-    [ -f "$f" ] || continue
-    # The last entries are enough; a transcript can be large.
-    tail -n 200 "$f" | jq -c 'select(.type == "assistant" and .isSidechain != true)
-      | [(try (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) catch ""),
-        ([.message.content[]? | select(.type == "text") | .text] | join("\n")
-          | if test("(^|\\n)[ \\t#*_]*QUESTION:") then 1 else 0 end)]' 2>/dev/null |
-      tail -n 1 | jq -r '"\(.[0])\t\(.[1])"' 2>/dev/null
-    return
-  done
 }
 
 # gate_class <verdict>: the part of a verdict that makes it a change.
@@ -148,7 +134,7 @@ last_gate_check=0
 started="$(date +%s)"
 
 while true; do
-  agents="$(claude agents --json --all 2>/dev/null || echo '[]')"
+  agents="$(claude agents --json --all 2>/dev/null)"
   now="$(date +%s)"
   events=()
   tmp="$(mktemp)"
@@ -156,12 +142,6 @@ while true; do
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
-    row="$(jq -r --arg id "$id" '[.[] | select(.id == $id)][0]
-      | "\(.state // "gone")\t\(.waitingFor // "")\t\(.sessionId // "")"' <<<"$agents")"
-    cur="${row%%$'\t'*}"
-    sid="${row##*$'\t'}"
-    waiting="${row#*$'\t'}"
-    waiting="${waiting%$'\t'*}"
     result="$common/implement-issue/$issue/result.md"
     new="$reported"
 
@@ -183,21 +163,17 @@ while true; do
         events+=("finished $issue $id $(head -n1 "$result")")
         new="finished" since="$(mtime "$result")"
       fi
-    else
-      last=""
-      [ -n "$sid" ] && last="$(last_assistant "$sid")"
-      kind=""
-      case "$cur" in
-        blocked)
-          case "$waiting" in
-            "permission prompt" | "sandbox request" | "worker request" | "goal proposal") kind="permission" ;;
-            "") cur="done" ;;
-            *) kind="dialog" ;;
-          esac
-          ;;
+    # Read the agent (and its transcript) only without a result. Status 2: the
+    # agent list could not be read, the state is unknown: change nothing.
+    elif row="$(agent_status "$agents" "$id")"; rc=$?; [ "$rc" -ne 2 ]; then
+      IFS=$'\t' read -r cur kind sid at <<<"$row"
+      [ "$rc" -eq 1 ] && cur="gone" kind="none" sid="-" at="-"
+      [ "$sid" = "-" ] && sid=""
+      [ "$at" = "-" ] && at=""
+      case "$kind" in
+        permission | dialog | question) cur="blocked" ;;
+        *) [ "$cur" = "blocked" ] && cur="done" ;;
       esac
-      [ "$cur" = "done" ] && [ "${last#*$'\t'}" = "1" ] && kind="question"
-      [ -n "$kind" ] && cur="blocked"
       case "$cur" in
         blocked)
           case "$reported" in
@@ -207,7 +183,6 @@ while true; do
               [ "$old" = "$reported" ] && old="$kind"
               answered="$(awk -F'\t' -v id="$id" -v s="$since" \
                 '$2 == id && $3 >= s && $3 > m {m = $3} END {print m}' "$answers" 2>/dev/null)"
-              at="${last%%$'\t'*}"
               fresh=0
               [ "$kind" != "$old" ] && fresh=1
               # Stamps are whole seconds, and the answer is recorded before it is sent.
