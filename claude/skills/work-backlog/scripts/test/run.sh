@@ -21,7 +21,13 @@ cat >"$tmp/bin/claude" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in
   agents)
-    [ "${FAKE_AGENTS_FAIL:-0}" = 1 ] && exit 1
+    if [ "${FAKE_AGENTS_FAIL:-0}" = 1 ]; then
+      echo "Error: could not reach the agents service" >&2
+      echo "Error: token expired" >&2
+      echo >&2
+      exit 1
+    fi
+    [ -n "${FAKE_AGENTS_WARN:-}" ] && echo "$FAKE_AGENTS_WARN" >&2
     cat "$FAKE_AGENTS"
     ;;
   logs) echo "screen text" ;;
@@ -184,6 +190,37 @@ check "watch failing claude: exit" 0 "$?"
 check "watch failing claude: only tick" "tick" "$out"
 check "watch failing claude: sessions.tsv kept" "$before" "$(cat "$state/sessions.tsv")"
 check "watch failing claude: handled.txt empty" "" "$(cat "$state/handled.txt")"
+
+# A failure streak over several watcher runs, with a 2-second threshold.
+state="$tmp/state-watch-streak"
+mkdir -p "$state"
+sessions working
+before="$(cat "$state/sessions.tsv")"
+fail_watch() { FAKE_AGENTS_FAIL=1 AGENTS_FAIL_SEC=2 run_watch; }
+check "watch streak: before threshold, only tick" "tick" "$(fail_watch)"
+check "watch streak: streak kept" 1 "$([ -s "$state/agents-unreadable" ] && echo 1)"
+sleep 2
+check "watch streak: event" "agents-unreadable 0 Error: token expired" "$(fail_watch)"
+check "watch streak: once per streak" "tick" "$(fail_watch)"
+check "watch streak: sessions.tsv kept" "$before" "$(cat "$state/sessions.tsv")"
+out="$(AGENTS_FAIL_SEC=2 run_watch)"
+check "watch streak: no recovery event" "" "$(grep '^agents-unreadable' <<<"$out")"
+check "watch streak: cleared" "" "$(cat "$state/agents-unreadable" 2>/dev/null)"
+sessions working
+check "watch streak: new streak counts from zero" "tick" "$(fail_watch)"
+sleep 2
+check "watch streak: new streak fires again" "agents-unreadable 0 Error: token expired" "$(fail_watch)"
+# A readable list clears an old streak even with no worker to read.
+echo "1 0" >"$state/agents-unreadable"
+: >"$state/sessions.tsv"
+run_watch >/dev/null
+check "watch streak: cleared with no worker" "" "$(cat "$state/agents-unreadable" 2>/dev/null)"
+# Exit 0 with output that is not an array: the output is the error, not stderr.
+printf 'not json\n' >"$tmp/bad.json"
+sessions working
+echo "1 0" >"$state/agents-unreadable"
+out="$(FAKE_AGENTS="$tmp/bad.json" FAKE_AGENTS_WARN="Update available" run_watch)"
+check "watch streak: bad output" "agents-unreadable 0 output is not a JSON array" "$(grep '^agents-unreadable' <<<"$out" | sed 's/ [0-9]* / 0 /')"
 
 # --- status.sh
 # blocked_on <table> <id>: the Blocked on cell of the worker's row.

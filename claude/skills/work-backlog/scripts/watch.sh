@@ -29,6 +29,10 @@
 #                                      a PR that merge.sh left waiting or held
 #                                      (prs.tsv) has a new gate.sh verdict;
 #                                      checked every GATE_EVERY_SEC (default 60)
+#   agents-unreadable <minutes> <error>
+#                                      `claude agents` has failed on every poll
+#                                      for AGENTS_FAIL_MIN minutes (default 5);
+#                                      error is the last line of its stderr
 #   idle-exit                          the --idle-exit timer (<state-dir>/idle.until,
 #                                      set by idle.sh) ran out, with no other event
 #   tick                               update-every minutes (default 10) passed with no other event
@@ -42,7 +46,15 @@
 #
 # When `claude agents` fails, the workers' states are unknown for that poll:
 # they get no event (no ended) and their sessions.tsv rows stay as they are;
-# the next poll tries again.
+# the next poll tries again. A failure streak is kept in
+# <state-dir>/agents-unreadable ("<began-epoch> <reported 0|1>") so it outlives
+# each watcher: agents-unreadable is printed once per streak, and the first
+# poll whose list can be read clears it, with or without a worker to read (no
+# event for the recovery). Only polls that read a worker's agent count towards
+# the streak: with no worker to read (none active, or every one has a result),
+# a failing call changes nothing. error is "output is not a JSON array" when
+# the call exited 0, else its stderr's last line, or "exit <code>" if empty.
+# AGENTS_FAIL_SEC (default AGENTS_FAIL_MIN * 60) sets the threshold in seconds.
 #
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
 # which implement-issue writes as its very last step. A session can look idle
@@ -93,6 +105,8 @@ GATE_EVERY_SEC="${GATE_EVERY_SEC:-60}"
 RETRY_SEC="${RETRY_SEC:-600}"
 STALL_MIN="${STALL_MIN:-20}"
 ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
+AGENTS_FAIL_MIN="${AGENTS_FAIL_MIN:-5}"
+AGENTS_FAIL_SEC="${AGENTS_FAIL_SEC:-$((AGENTS_FAIL_MIN * 60))}"
 TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -103,7 +117,10 @@ sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 answers="$state/answers.tsv"
 prs="$state/prs.tsv"
+streak="$state/agents-unreadable"
 touch "$sessions" "$handled"
+agents_err="$(mktemp)"
+trap 'rm -f "$agents_err"' EXIT
 
 # mtime <file>: modification time in epoch seconds (BSD stat, then GNU stat).
 mtime() {
@@ -117,6 +134,18 @@ mtime() {
 # PR back to fix (state fixing), else nothing.
 fixed_since() {
   awk -F'\t' -v n="$1" '$1 == n && $4 == "fixing" {print $7; exit}' "$prs" 2>/dev/null
+}
+
+# agents_error <exit-code>: why the `claude agents` call failed. Exit 0: its
+# output; else the last non-empty line of its stderr (at most 200 characters).
+agents_error() {
+  local line
+  if [ "$1" -eq 0 ]; then
+    echo "output is not a JSON array"
+    return
+  fi
+  line="$(grep -v '^[[:space:]]*$' "$agents_err" | tail -n 1 | cut -c 1-200)"
+  echo "${line:-exit $1}"
 }
 
 # gate_class <verdict>: the part of a verdict that makes it a change.
@@ -134,11 +163,15 @@ last_gate_check=0
 started="$(date +%s)"
 
 while true; do
-  agents="$(claude agents --json --all 2>/dev/null)"
+  agents="$(claude agents --json --all 2>"$agents_err")"
+  agents_rc=$?
   now="$(date +%s)"
   events=()
   tmp="$(mktemp)"
   active=0
+  agents_read=0
+  agents_failed=0
+  jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1 && agents_read=1
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
@@ -164,8 +197,11 @@ while true; do
         new="finished" since="$(mtime "$result")"
       fi
     # Read the agent (and its transcript) only without a result. Status 2: the
-    # agent list could not be read, the state is unknown: change nothing.
-    elif row="$(agent_status "$agents" "$id")"; rc=$?; [ "$rc" -ne 2 ]; then
+    # agent list could not be read, the state is unknown: change nothing but
+    # the failure streak.
+    elif row="$(agent_status "$agents" "$id")"; rc=$?
+      [ "$rc" -eq 2 ] && agents_failed=1
+      [ "$rc" -ne 2 ]; then
       IFS=$'\t' read -r cur kind sid at <<<"$row"
       [ "$rc" -eq 1 ] && cur="gone" kind="none" sid="-" at="-"
       [ "$sid" = "-" ] && sid=""
@@ -236,6 +272,20 @@ while true; do
     printf '%s\t%s\t%s\t%s\n' "$issue" "$id" "$new" "$since" >>"$tmp"
   done <"$sessions"
   mv "$tmp" "$sessions"
+
+  # A lasting failure of `claude agents`: once per streak, see the header.
+  if [ "$agents_read" -eq 1 ]; then
+    rm -f "$streak"
+  elif [ "$agents_failed" -eq 1 ]; then
+    began="" fired=""
+    [ -f "$streak" ] && read -r began fired _ <"$streak"
+    case "$began" in '' | *[!0-9]*) began="$now" fired=0 ;; esac
+    if [ "$fired" != 1 ] && [ $((now - began)) -ge "$AGENTS_FAIL_SEC" ]; then
+      events+=("agents-unreadable $(((now - began) / 60)) $(agents_error "$agents_rc")")
+      fired=1
+    fi
+    echo "$began $fired" >"$streak"
+  fi
 
   # New, changed and gone issues. The ready check reads the backlog through
   # issues.sh too (--full), so it is queried once.
