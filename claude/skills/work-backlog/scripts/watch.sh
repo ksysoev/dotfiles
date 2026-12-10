@@ -49,10 +49,11 @@
 # the next poll tries again. A failure streak is kept in
 # <state-dir>/agents-unreadable ("<began-epoch> <reported 0|1>") so it outlives
 # each watcher: agents-unreadable is printed once per streak, and the first
-# poll that reads the list again clears it (no event for the recovery). Only
-# polls that read a worker's agent count: with no worker to read (none active,
-# or every one has a result), the streak stays as it is. When the call wrote
-# nothing to stderr, error is "exit <code>", or "output is not a JSON array".
+# poll whose list can be read clears it, with or without a worker to read (no
+# event for the recovery). Only polls that read a worker's agent count towards
+# the streak: with no worker to read (none active, or every one has a result),
+# a failing call changes nothing. error is "output is not a JSON array" when
+# the call exited 0, else its stderr's last line, or "exit <code>" if empty.
 # AGENTS_FAIL_SEC (default AGENTS_FAIL_MIN * 60) sets the threshold in seconds.
 #
 # A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
@@ -135,18 +136,16 @@ fixed_since() {
   awk -F'\t' -v n="$1" '$1 == n && $4 == "fixing" {print $7; exit}' "$prs" 2>/dev/null
 }
 
-# agents_error <exit-code>: the last non-empty line of the failed `claude
-# agents` call's stderr, at most 200 characters.
+# agents_error <exit-code>: why the `claude agents` call failed. Exit 0: its
+# output; else the last non-empty line of its stderr (at most 200 characters).
 agents_error() {
   local line
-  line="$(grep -v '^[[:space:]]*$' "$agents_err" | tail -n 1 | cut -c 1-200)"
-  if [ -n "$line" ]; then
-    echo "$line"
-  elif [ "$1" -ne 0 ]; then
-    echo "exit $1"
-  else
+  if [ "$1" -eq 0 ]; then
     echo "output is not a JSON array"
+    return
   fi
+  line="$(grep -v '^[[:space:]]*$' "$agents_err" | tail -n 1 | cut -c 1-200)"
+  echo "${line:-exit $1}"
 }
 
 # gate_class <verdict>: the part of a verdict that makes it a change.
@@ -172,6 +171,7 @@ while true; do
   active=0
   agents_read=0
   agents_failed=0
+  jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1 && agents_read=1
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
@@ -202,7 +202,6 @@ while true; do
     elif row="$(agent_status "$agents" "$id")"; rc=$?
       [ "$rc" -eq 2 ] && agents_failed=1
       [ "$rc" -ne 2 ]; then
-      agents_read=1
       IFS=$'\t' read -r cur kind sid at <<<"$row"
       [ "$rc" -eq 1 ] && cur="gone" kind="none" sid="-" at="-"
       [ "$sid" = "-" ] && sid=""

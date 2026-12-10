@@ -27,6 +27,7 @@ case "${1:-}" in
       echo >&2
       exit 1
     fi
+    [ -n "${FAKE_AGENTS_WARN:-}" ] && echo "$FAKE_AGENTS_WARN" >&2
     cat "$FAKE_AGENTS"
     ;;
   logs) echo "screen text" ;;
@@ -209,6 +210,17 @@ sessions working
 check "watch streak: new streak counts from zero" "tick" "$(fail_watch)"
 sleep 2
 check "watch streak: new streak fires again" "agents-unreadable 0 Error: token expired" "$(fail_watch)"
+# A readable list clears an old streak even with no worker to read.
+echo "1 0" >"$state/agents-unreadable"
+: >"$state/sessions.tsv"
+run_watch >/dev/null
+check "watch streak: cleared with no worker" "" "$(cat "$state/agents-unreadable" 2>/dev/null)"
+# Exit 0 with output that is not an array: the output is the error, not stderr.
+printf 'not json\n' >"$tmp/bad.json"
+sessions working
+echo "1 0" >"$state/agents-unreadable"
+out="$(FAKE_AGENTS="$tmp/bad.json" FAKE_AGENTS_WARN="Update available" run_watch)"
+check "watch streak: bad output" "agents-unreadable 0 output is not a JSON array" "$(grep '^agents-unreadable' <<<"$out" | sed 's/ [0-9]* / 0 /')"
 
 # --- status.sh
 # blocked_on <table> <id>: the Blocked on cell of the worker's row.
