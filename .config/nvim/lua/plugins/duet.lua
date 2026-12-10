@@ -23,6 +23,8 @@ return {
       log_level = "debug",
       -- Underline links in the agent's output that point to existing files.
       links = { highlight = true },
+      -- Show the agent's status and task in the terminal (Ghostty tab) title; see :h duet-title.
+      title = { enabled = true },
     },
     -- stylua: ignore
     keys = {
