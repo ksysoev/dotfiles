@@ -73,7 +73,7 @@ To add something only one profile gets, put it in that profile's file, in the sa
 
 | Profile | What only it gets |
 |---|---|
-| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; the Claude Code skills; the SSH key sync hook and the `~/.ssh/config` block |
+| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI; the Claude Code skills; the SSH key sync hook and the `~/.ssh/config` block |
 | `work` | The work git identity, from values asked for on the first bootstrap |
 
 To switch a machine to the other profile, first remove what the old profile's files created,
