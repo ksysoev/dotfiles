@@ -11,6 +11,7 @@
 "brew:hugo" = "latest"
 "brew:imagemagick" = "latest"
 "brew:img2pdf" = "latest"
+"brew-cask:kiro-cli" = "latest"
 
 [dotfiles]
 # Git identity, included by .config/git/config (the work profile renders these from vars).
