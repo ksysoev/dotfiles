@@ -22,6 +22,11 @@
 #     <session-id> the short id in sessions.tsv (claude agents' id). The git
 #     common dir is of the current directory's repo (the coordinator's
 #     checkout). Returns 1 with no output outside a git repo.
+#
+#   notes_job_dirs <issue> <session-id>
+#     Prints the two job-dir locations above, one per line, in notes_dir's
+#     order; nothing for an empty or "-" session id. keep-notes.sh uses it to
+#     refuse a worker whose notes are split between them.
 
 # Looked up once, when the library is sourced: callers run notes_dir in a
 # command substitution, where a variable set inside would be lost.
@@ -46,4 +51,14 @@ notes_dir() {
     fi
   done
   echo "${dirs[0]}"
+}
+
+notes_job_dirs() {
+  local issue="$1" id="${2:-}" jobs
+  case "$id" in
+    '' | -) return 0 ;;
+  esac
+  jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"
+  echo "$jobs/$id/tmp/implement-issue/$issue"
+  echo "$jobs/$id/tmp/notes"
 }

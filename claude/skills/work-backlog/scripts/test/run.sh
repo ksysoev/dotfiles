@@ -467,6 +467,28 @@ out="$(FAKE_AGENTS="$tmp/agents-notes.json" "$scripts/status.sh" "$state" o/r ""
 check "relaunched after rm: status" "PR open" "$(phase "$out" j-relaunch)"
 out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 109 j-relaunch 9 2>/dev/null)"
 check "relaunched after rm: merge" "fix 109 9 conflict 1/2 $git_notes/109/merge-fix-1.md" "$out"
+# A worker (112) with notes in both job-dir locations is refused: nothing is
+# copied, .git is unchanged (no dir, then an earlier copy left as it is).
+split_ii="$jobs/j-split/tmp/implement-issue/112"
+split_tn="$jobs/j-split/tmp/notes"
+put "$split_ii/log.md" "## Phase 4: implement"
+put "$split_tn/result.md" "status: pr-open https://github.com/o/r/pull/12 ci=green"
+want_split="keep-failed 112 notes split between $split_ii and $split_tn"
+out="$("$scripts/keep-notes.sh" 112 j-split)"
+check "keep split: exit" 1 "$?"
+check "keep split: line" "$want_split" "$out"
+check "keep split: nothing in .git" "" "$(entries "$git_notes" '112*')$(entries "$git_notes" '.keep*')"
+check "keep split: sources kept" "log.md result.md" "$(entries "$split_ii") $(entries "$split_tn")"
+put "$git_notes/112/result.md" "status: stopped earlier attempt"
+cp -Rp "$git_notes/112" "$tmp/earlier-112"
+out="$("$scripts/keep-notes.sh" 112 j-split)"
+check "keep split, earlier .git notes: exit" 1 "$?"
+check "keep split, earlier .git notes: line" "$want_split" "$out"
+check "keep split, earlier .git notes: unchanged" 0 "$(diff -r "$tmp/earlier-112" "$git_notes/112" >/dev/null; echo $?)"
+check "keep split, earlier .git notes: no other dir" "112" "$(entries "$git_notes" '112*')"
+# Merged by hand into one location: copied as usual.
+mv "$split_tn/result.md" "$split_ii/"
+check "keep split merged: line" "copied 112 $git_notes/112 from $split_ii" "$("$scripts/keep-notes.sh" 112 j-split)"
 
 # --- done-no-result: a done worker with no result and an open PR.
 cat >"$tmp/agents-done.json" <<'EOF'
