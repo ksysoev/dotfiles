@@ -67,7 +67,7 @@ minutes, as `timeout -k 10s <limit> <cmd>`.)
 
 ## Reviewer (read-only; used when no `code-review` skill is available)
 
-> Task: review the changes on this branch: `git diff <default-branch>...HEAD`.
+> Task: review the changes on this branch: `git diff origin/<default-branch>...HEAD`.
 > Check them against the acceptance criteria in brief.md and the repo's instructions.
 > Look for correctness bugs, missing edge cases, unmet criteria, broken error
 > handling, missing tests for new behavior, and violations of repo conventions. Skip
@@ -84,7 +84,7 @@ minutes, as `timeout -k 10s <limit> <cmd>`.)
 > is cheap (a quick run or a scratch test outside the repo, under a time limit,
 > then delete it). A scratch run that times out proves nothing by itself: say so
 > rather than count it as evidence. Compare
-> with `git diff <default-branch>...HEAD` to see whether this branch introduced it.
+> with `git diff origin/<default-branch>...HEAD` to see whether this branch introduced it.
 > Suggest a verdict:
 > - VALID-IN-SCOPE: real, and introduced or touched by this branch, or blocks a criterion;
 > - VALID-OUT-OF-SCOPE: real, but it was there before or the issue doesn't ask for it;
