@@ -36,11 +36,11 @@ Work through the phases in order. Stop only at the **Ask** checkpoints.
 - **Every Ask goes through the dialog.** Whenever you stop for the user, ask with
   the agent's interactive question or choice tool if it has one (in Claude Code,
   `AskUserQuestion`), not a question in the chat that they have to type an answer to.
-  If the agent has no such tool, ask in plain text: number the questions, list each
-  question's options under it as a numbered list, tell the user they can answer with
-  the numbers (several, such as `1, 3`, where a question takes more than one) or in
-  their own words, which count as *Other*, then end your turn and wait. Either way, *the
-  dialog* below means that question:
+  If the agent has no such tool, ask in plain text: number the questions (1, 2, ...)
+  and letter each question's options under it (1a, 1b, ...). Tell the user they can
+  answer with the labels (such as `1a, 2b`, or `3a, 3c` where a question takes more
+  than one) or in their own words, which count as *Other*, then end your turn and
+  wait. Either way, *the dialog* below means that question:
   - Give each question 2–4 concrete options. Put your recommended option first,
     end its label with `(Recommended)`, and say why in its description.
   - Don't add an "Other" option. The question tool always lets the user type their

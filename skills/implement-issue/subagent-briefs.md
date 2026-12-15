@@ -17,7 +17,8 @@ Shared lines to include in every brief:
 > timeout and say so in your report). Run limits up to ~8 min in the foreground
 > with the shell tool's timeout a little above the limit, longer ones in the
 > background (in Claude Code, `run_in_background`), then wait for its exit
-> notification; with no background runs, split them into parts that fit. Never
+> notification; with no background runs, split them into parts that fit, and report
+> a step that can't fit as "not run: exceeds the command timeout". Never
 > report while a check is still running. Exit 124 or 137 means it timed out:
 > report that as a failure, "timed out after <limit>", never as a pass. The full
 > rule is in `<skill dir>/SKILL.md`, "Time limits on blocking commands".

@@ -64,7 +64,8 @@ testing, and the Phase 8 CI wait.
   agent, use its own way to run a command in the background and be told when it
   exits. If it has none, keep runs in the foreground within its command timeout,
   split a long suite into parts that fit, and poll CI with `gh pr checks <pr>` as
-  above.
+  above. A step that can't be split to fit is not run: report it as "not run:
+  exceeds the command timeout".
 - **Exit codes:** 124 (or 137, after the `-k` kill) means "timed out". Any other
   non-zero code is a normal failure. In a pipeline, `$?` is the last command's
   code, so cut output with `(set -o pipefail; timeout ... <cmd> 2>&1 | tail -20);

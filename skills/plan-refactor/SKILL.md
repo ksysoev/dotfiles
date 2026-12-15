@@ -214,12 +214,13 @@ tree; saving the reports and verdicts to `$NOTES` is still your job.
 
 Without subagents, keep the verifier independent another way. If the agent can,
 run each verification in a fresh session given only verify-brief.md, filled in
-for that candidate. Otherwise verify inline: finish Phase 4 and save every report
+for that candidate, plus `contract.md` and the existing issues, as in step 1.
+Otherwise verify inline: finish Phase 4 and save every report
 first. Then take one candidate at a time, from verify-brief.md filled
 with only that candidate's fields. Re-read the code at its location from scratch;
 don't reopen `candidates/`, the analyst's reasoning or other verdicts. Try to
 refute it before you confirm it. Save `verify/<id>.md` before you start the next.
-Mark each inline verdict `inline` in `findings.md`, and say in the final report
+Mark each inline verdict `inline` in its `verify/<id>.md`, and say in the final report
 that verification ran inline, without a separate context.
 
 ## Phase 6: Overview and pick
