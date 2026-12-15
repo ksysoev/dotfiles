@@ -275,7 +275,9 @@ directories, so it finds each shared skill twice, through two links to the same 
 
 Every skill sets `disable-model-invocation: true`, so it runs only when asked for by name.
 Claude Code, opencode and Copilot honor that key; Codex ignores it, so each shared skill also
-has an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`.
+has an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`. Kiro CLI (3.10)
+ignores it too and may pick a skill for a plain request, but by default it asks before
+loading one.
 
 | Agent | Invoke a skill |
 |---|---|
