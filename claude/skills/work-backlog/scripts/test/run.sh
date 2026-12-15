@@ -3,7 +3,7 @@
 #
 # Fixture test of the block rules in lib/agent.sh and of the three scripts
 # that use them (watch.sh, pending.sh, status.sh), and of where lib/notes.sh
-# finds a worker's notes (.git or its job dir) in watch.sh, status.sh,
+# finds a worker's notes (its job dir, then .git) in watch.sh, status.sh,
 # notes.sh and merge.sh, and of keep-notes.sh copying them into .git before
 # claude rm. Runs them against a fake `claude` (agents from
 # fixtures/agents.json, or a failing call) and a failing `gh` (which answers
@@ -279,12 +279,20 @@ put() {
 }
 put "$jobs/j-notes/tmp/notes/result.md" "status: pr-open https://github.com/o/r/pull/1 ci=green"
 put "$jobs/j-ii/tmp/implement-issue/102/result.md" "status: pr-open https://github.com/o/r/pull/2 ci=green"
-put "$git_notes/103/result.md" "status: pr-open https://github.com/o/r/pull/3 ci=green"
-put "$jobs/j-both/tmp/notes/result.md" "status: failed the wrong notes"
+# 103 and 109 were worked before: an earlier attempt's notes are in .git,
+# and the relaunched worker's own notes in its job dir come first.
+put "$git_notes/103/result.md" "status: failed the earlier attempt"
+put "$jobs/j-both/tmp/notes/result.md" "status: pr-open https://github.com/o/r/pull/3 ci=green"
 put "$git_notes/104/result.md" "status: pr-open https://github.com/o/r/pull/4 ci=green"
 mkdir -p "$git_notes/105" # exists but empty: the job dir wins
 put "$jobs/j-phase/tmp/notes/log.md" "## Phase 5: review round 1"
 put "$jobs/j-plan/tmp/implement-issue/106/plan.md" "# Plan"
+put "$git_notes/109/result.md" "status: pr-open https://github.com/o/r/pull/8 ci=red"
+put "$git_notes/109/log.md" "## PR"
+put "$jobs/j-relaunch/tmp/implement-issue/109/log.md" "## Phase 4: implement"
+# 111 relaunched a moment ago: its job dir exists, with no notes yet.
+put "$git_notes/111/result.md" "status: pr-open https://github.com/o/r/pull/11 ci=red"
+mkdir -p "$jobs/j-fresh/tmp"
 cat >"$tmp/agents-notes.json" <<'EOF'
 [
   {"id": "j-notes", "state": "working", "sessionId": "s-working"},
@@ -292,26 +300,31 @@ cat >"$tmp/agents-notes.json" <<'EOF'
   {"id": "j-both", "state": "working", "sessionId": "s-working"},
   {"id": "j-git", "state": "working", "sessionId": "s-working"},
   {"id": "j-phase", "state": "working", "sessionId": "s-working"},
-  {"id": "j-plan", "state": "working", "sessionId": "s-working"}
+  {"id": "j-plan", "state": "working", "sessionId": "s-working"},
+  {"id": "j-relaunch", "state": "working", "sessionId": "s-working"},
+  {"id": "j-fresh", "state": "working", "sessionId": "s-working"}
 ]
 EOF
 notes_cases="101 j-notes $jobs/j-notes/tmp/notes
 102 j-ii $jobs/j-ii/tmp/implement-issue/102
-103 j-both $git_notes/103
+103 j-both $jobs/j-both/tmp/notes
 104 j-git $git_notes/104
 105 j-phase $jobs/j-phase/tmp/notes
 106 j-plan $jobs/j-plan/tmp/implement-issue/106
-107 j-none $git_notes/107
+109 j-relaunch $jobs/j-relaunch/tmp/implement-issue/109
+111 j-fresh $jobs/j-fresh/tmp/implement-issue/111
+107 j-none $jobs/j-none/tmp/implement-issue/107
 108 - $git_notes/108"
 while read -r n id want; do
   check "notes.sh $n $id" "$want" "$("$scripts/notes.sh" "$n" "$id")"
 done <<<"$notes_cases"
 check "notes.sh without a session" "$git_notes/101" "$("$scripts/notes.sh" 101)"
+check "notes.sh without a session: earlier attempt" "$git_notes/103" "$("$scripts/notes.sh" 103 -)"
 
 state="$tmp/state-notes"
 mkdir -p "$state"
 : >"$state/sessions.tsv"
-head -n 6 <<<"$notes_cases" | while read -r n id _; do
+head -n 8 <<<"$notes_cases" | while read -r n id _; do
   printf '%s\t%s\tworking\t-\n' "$n" "$id" >>"$state/sessions.tsv"
 done
 notes_watch() { FAKE_AGENTS="$tmp/agents-notes.json" run_watch; }
@@ -320,10 +333,12 @@ check "watch notes: tmp/notes" "finished 101 j-notes status: pr-open https://git
   "$(grep '^finished 101 ' <<<"$out")"
 check "watch notes: tmp/implement-issue" "finished 102 j-ii status: pr-open https://github.com/o/r/pull/2 ci=green" \
   "$(grep '^finished 102 ' <<<"$out")"
-check "watch notes: .git wins" "finished 103 j-both status: pr-open https://github.com/o/r/pull/3 ci=green" \
+check "watch notes: job dir before an earlier attempt" "finished 103 j-both status: pr-open https://github.com/o/r/pull/3 ci=green" \
   "$(grep '^finished 103 ' <<<"$out")"
 check "watch notes: .git" "finished 104 j-git status: pr-open https://github.com/o/r/pull/4 ci=green" \
   "$(grep '^finished 104 ' <<<"$out")"
+check "watch notes: relaunched, earlier result.md in .git ignored" "" "$(grep ' 109 ' <<<"$out")"
+check "watch notes: relaunched, no notes yet, earlier result.md ignored" "" "$(grep ' 111 ' <<<"$out")"
 check "watch notes: no other events" "" "$(grep -vE '^finished 10[1-4] ' <<<"$out")"
 
 # phase <table> <id>: the Phase cell of the worker's row.
@@ -332,10 +347,19 @@ phase() {
 }
 out="$(FAKE_AGENTS="$tmp/agents-notes.json" "$scripts/status.sh" "$state" o/r "")"
 check "status notes: result in tmp/notes" "PR open" "$(phase "$out" j-notes)"
-check "status notes: .git wins" "PR open" "$(phase "$out" j-both)"
+check "status notes: job dir before an earlier attempt" "PR open" "$(phase "$out" j-both)"
 check "status notes: log in tmp/notes" "reviewing (round 1)" "$(phase "$out" j-phase)"
 check "status notes: plan in tmp/implement-issue" "implementing" "$(phase "$out" j-plan)"
+check "status notes: relaunched, job dir phase" "implementing" "$(phase "$out" j-relaunch)"
+check "status notes: relaunched, no notes yet" "" "$(phase "$out" j-fresh | grep 'PR open')"
+check "keep relaunched, no notes yet: none" "none 111 -" "$("$scripts/keep-notes.sh" 111 j-fresh)"
+check "keep relaunched, no notes yet: earlier kept" "result.md" "$(ls "$git_notes/111")"
 check "status notes: last activity" 1 "$(awk -F' [|] ' '$3 == "j-phase" {print $5}' <<<"$out" | grep -c 'ago')"
+
+# The relaunched worker finishes: its own result.md is seen.
+put "$jobs/j-relaunch/tmp/implement-issue/109/result.md" "status: pr-open https://github.com/o/r/pull/9 ci=green"
+check "watch notes: relaunched, finished" "finished 109 j-relaunch status: pr-open https://github.com/o/r/pull/9 ci=green" \
+  "$(notes_watch | grep ' 109 ')"
 
 # merge.sh sends a job-dir worker back to fix a conflict: the details and the
 # moved result.md are in its job dir, the watcher sees it working, and a new
@@ -364,6 +388,13 @@ check "watch notes after fix: finished again" "finished 101 j-notes status: pr-o
 out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 104 j-git 4 2>/dev/null)"
 check "merge .git notes: fix line" "fix 104 4 conflict 1/2 $git_notes/104/merge-fix-1.md" "$out"
 check "merge .git notes: result moved" "no result.md" "$([ -e "$git_notes/104/result.md" ] && echo result.md || echo no result.md)"
+# A worker with a session id and no notes anywhere: the details go where it
+# writes, its job dir's tmp/implement-issue/<n>/.
+d_empty="$jobs/j-empty/tmp/implement-issue/110"
+out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 110 j-empty 10 2>/dev/null)"
+check "merge no notes: fix line" "fix 110 10 conflict 1/2 $d_empty/merge-fix-1.md" "$out"
+check "merge no notes: details" 1 "$(grep -c 'conflicts with main' "$d_empty/merge-fix-1.md" 2>/dev/null)"
+check "merge no notes: nothing in .git" "" "$(ls -d "$git_notes/110" 2>/dev/null)"
 
 # --- keep-notes.sh: before claude rm, a job-dir worker's notes go to .git.
 # j-notes (101) has result.md, result.1.md and merge-fix-1.md from above.
@@ -410,6 +441,32 @@ check "keep .git worker" "kept 104 $git_notes/104" "$("$scripts/keep-notes.sh" 1
 check "keep .git worker: unchanged" "$before" "$(entries "$git_notes/104")"
 check "keep no notes" "none 107 -" "$("$scripts/keep-notes.sh" 107 j-none)"
 check "keep no notes: nothing created" "" "$(entries "$git_notes" 107)"
+# A relaunched worker (109): the earlier attempt's notes in .git are renamed
+# to a .prev-<timestamp> sibling, unchanged, and the new copy takes the place.
+d="$jobs/j-relaunch/tmp/implement-issue/109"
+earlier="$tmp/earlier-109"
+cp -Rp "$git_notes/109" "$earlier"
+out="$("$scripts/keep-notes.sh" 109 j-relaunch)"
+check "keep relaunched: exit" 0 "$?"
+check "keep relaunched: line" "copied 109 $git_notes/109 from $d" "$out"
+check "keep relaunched: new notes" 0 "$(diff -r "$d" "$git_notes/109" >/dev/null; echo $?)"
+prev="$(entries "$git_notes" '109.prev-*')"
+check "keep relaunched: one earlier dir" 1 "$(wc -w <<<"$prev" | tr -d ' ')"
+check "keep relaunched: earlier unchanged" 0 "$(diff -r "$earlier" "$git_notes/$prev" >/dev/null; echo $?)"
+check "keep relaunched: no temp dir left" "" "$(entries "$git_notes" '.keep*')"
+check "keep relaunched again: kept" "kept 109 $git_notes/109" "$("$scripts/keep-notes.sh" 109 j-relaunch)"
+check "keep relaunched again: still one earlier dir" "$prev" "$(entries "$git_notes" '109.prev-*')"
+# A third attempt keeps the second one's notes too (even within the same second).
+put "$d/log.md" "## Phase 5: review round 1"
+check "keep third attempt: line" "copied 109 $git_notes/109 from $d" "$("$scripts/keep-notes.sh" 109 j-relaunch)"
+check "keep third attempt: two earlier dirs" 2 "$(entries "$git_notes" '109.prev-*' | wc -w | tr -d ' ')"
+# claude rm: every reader finds the kept notes in .git, never a .prev dir.
+rm -rf "$jobs/j-relaunch"
+check "relaunched after rm: notes.sh" "$git_notes/109" "$("$scripts/notes.sh" 109 j-relaunch)"
+out="$(FAKE_AGENTS="$tmp/agents-notes.json" "$scripts/status.sh" "$state" o/r "")"
+check "relaunched after rm: status" "PR open" "$(phase "$out" j-relaunch)"
+out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 109 j-relaunch 9 2>/dev/null)"
+check "relaunched after rm: merge" "fix 109 9 conflict 1/2 $git_notes/109/merge-fix-1.md" "$out"
 
 # --- done-no-result: a done worker with no result and an open PR.
 cat >"$tmp/agents-done.json" <<'EOF'

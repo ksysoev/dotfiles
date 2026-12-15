@@ -63,9 +63,11 @@
 #
 # A session's result is result.md in its notes directory, which
 # implement-issue writes as its very last step: the first of
-# <git-common-dir>/implement-issue/<issue>/, <jobs>/<session>/tmp/
-# implement-issue/<issue>/ and <jobs>/<session>/tmp/notes/ that has files
-# (notes_dir in lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs).
+# <jobs>/<session>/tmp/implement-issue/<issue>/, <jobs>/<session>/tmp/notes/
+# and <git-common-dir>/implement-issue/<issue>/ that has files (notes_dir in
+# lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs), .git only
+# once the job dir is gone, so an earlier attempt's result.md there is never
+# taken for a relaunched worker's.
 # A session can look idle while it waits on a background job (CI), so idle
 # alone is not "finished".
 #
