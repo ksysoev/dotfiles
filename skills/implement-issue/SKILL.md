@@ -162,7 +162,7 @@ Rules for delegating:
   directly than briefed.
 - **No subagents?** If the agent can't start subagents, run each step inline from
   its brief, one at a time, and keep only its short report in `log.md`. The review
-  needs a fresh eye: review from `git diff <default-branch>...HEAD`, `brief.md` and
+  needs a fresh eye: review from `git diff origin/<default-branch>...HEAD`, `brief.md` and
   the repo's instructions only, as the Reviewer brief says, judging the code as written and not by the plan's
   intent. Check findings by reopening the code, not from memory.
 
@@ -231,7 +231,7 @@ how big and risky the change is:
 - When in doubt between two sizes, pick the larger one. Rounds stop early anyway
   when they find nothing.
 - Write the size, the budget and a one-line reason in `plan.md`.
-- After Phase 4, check the real size with `git diff --stat <default-branch>...HEAD`.
+- After Phase 4, check the real size with `git diff --stat origin/<default-branch>...HEAD`.
   If it turned out clearly bigger or smaller than planned, change the budget and
   note why in `log.md`.
 
@@ -260,6 +260,11 @@ the final report that the budget ran out.
 
 1. **Review.** If a `code-review` skill or command is available, run it on the
    current changes. Otherwise start a reviewer subagent (brief: *Reviewer*).
+   Every review diff uses `origin/<default-branch>` as its base: in a linked
+   worktree the local default branch may be behind, and then its diff also shows
+   upstream commits this branch never touched. If the `code-review` tool accepts a
+   base, give it `origin/<default-branch>`. If it picks its own, keep only findings
+   in files that `git diff --stat origin/<default-branch>...HEAD` lists.
 2. **Check the findings.** Start a read-only subagent (brief: *Finding checker*)
    with the findings and `brief.md`. It opens the code, tests each claim, and
    suggests one of:
