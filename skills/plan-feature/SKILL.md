@@ -14,9 +14,9 @@ If that is a file path, read the file. If it is an issue URL or number, read it 
 `gh issue view <issue> --comments`. If it is empty, ask the user for the requirements
 and stop until they answer.
 
-Your output is GitHub issues that someone (a person, or `/implement-issue`) can pick
-up cold and finish without coming back to ask. Your job here is to plan, not to build:
-write no code and change no files in the work tree.
+Your output is GitHub issues that someone (a person, or the implement-issue skill)
+can pick up cold and finish without coming back to ask. Your job here is to plan,
+not to build: write no code and change no files in the work tree.
 
 Work through the phases in order. Stop only at the **Ask** checkpoints.
 
@@ -33,12 +33,16 @@ Work through the phases in order. Stop only at the **Ask** checkpoints.
   written into the issue under *Assumptions*, where the implementer will see it.
 - **Use the project's words.** Name things the way the code and docs already do.
 - **Every Ask goes through the dialog.** Whenever you stop for the user, ask with
-  the interactive question dialog (`AskUserQuestion`), not a question in the chat
-  that they have to type an answer to:
+  the agent's interactive question or choice tool if it has one (in Claude Code,
+  `AskUserQuestion`), not a question in the chat that they have to type an answer to.
+  If the agent has no such tool, ask in plain text: number the questions, list each
+  question's options under it as a numbered list, tell the user they can answer with
+  the numbers or in their own words, then end your turn and wait. Either way, *the
+  dialog* below means that question:
   - Give each question 2–4 concrete options. Put your recommended option first,
     end its label with `(Recommended)`, and say why in its description.
-  - Don't add an "Other" option. The dialog always lets the user type their own
-    answer.
+  - Don't add an "Other" option. The question tool always lets the user type their
+    own answer. In plain text, say they can type their own.
   - Open-ended questions (a name, a config key, a default value) get 2–4 proposed
     candidates too.
   - Make each question stand on its own: lead with the context the user needs to
@@ -48,6 +52,11 @@ Work through the phases in order. Stop only at the **Ask** checkpoints.
     guessing.
   - The one exception: when there are no requirements at all, ask for them in
     plain text.
+- **Subagents if the agent has them.** Where a step starts a subagent, start one
+  with a fresh context if the agent can (in Claude Code, the Agent tool; for
+  read-only work, a read-only type such as `Explore`). If it can't, do the step
+  yourself from the same brief, and keep only its conclusion (the report it would
+  return) in the notes.
 
 Keep working notes in
 `NOTES="$(git rev-parse --git-common-dir)/plan-feature/<feature-slug>"` (inside `.git`,
@@ -62,8 +71,8 @@ for the drafts. They survive context compaction and let you publish with
    (offer the likely candidates, such as the upstream repo, as options).
 2. Restate the requirements to yourself: the problem, who has it, the goal, and
    what *done* looks like from the user's side.
-3. Start a read-only exploration subagent (e.g. `Explore`) with a fresh context. Ask it
-   for a report under ~40 lines covering:
+3. Start a read-only exploration subagent (in Claude Code, `Explore`) with a fresh
+   context. Ask it for a report under ~40 lines covering:
    - the modules and seams the feature touches, and the closest existing feature to copy
    - constraints the code imposes (data model, public APIs, config, compatibility)
    - how features are tested here, and where the docs live
@@ -98,8 +107,9 @@ design:
 
 Ask each round as one dialog (see the ground rules for how to word the options):
 
-- A round has at most 4 questions, the dialog's limit. If more of the frontier is
-  open, ask the 4 that matter most and carry the rest to the next round.
+- A round has at most 4 questions, the question tool's limit (keep it in plain text
+  too). If more of the frontier is open, ask the 4 that matter most and carry the
+  rest to the next round.
 - Lead each question with the context the user needs. They may not have the code in
   their head, and they may not see the chat text above the dialog.
 - Put the trade-off in the option descriptions, so the user can pick without
@@ -192,7 +202,7 @@ clear part now.
 Draft every issue into `$NOTES/issues/`, numbered in dependency order (blockers
 first), and every milestone description into `$NOTES/milestones/<slug>.md`.
 Use the repo's issue template if there is one. Otherwise use the templates
-in [issue-templates.md](issue-templates.md) (in `${CLAUDE_SKILL_DIR}`).
+in [issue-templates.md](issue-templates.md) (in this skill's folder).
 
 Before showing the drafts, check them yourself:
 
@@ -280,4 +290,5 @@ Report briefly:
   fell back to text.
 - The assumptions recorded in the issues.
 - What was ruled out of scope.
-- The next step: `/implement-issue <n>` on an issue that nothing blocks.
+- The next step: run the implement-issue skill on an issue that nothing blocks (in
+  Claude Code, `/implement-issue <n>`).

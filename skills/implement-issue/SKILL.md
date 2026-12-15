@@ -38,7 +38,7 @@ when you are blocked.
 
 ## Time limits on blocking commands
 
-A hung command stalls the session, and under `/work-backlog` nobody is watching.
+A hung command stalls the session, and under work-backlog nobody is watching.
 So every command that may block runs under an explicit time limit, in the main
 context and in every subagent: project checks (build, test, lint, format), local
 reproductions and scratch runs, apps, servers and tmux sessions started for manual
@@ -46,19 +46,24 @@ testing, and the Phase 8 CI wait.
 
 - **Wrapper:** `timeout -k 10s <limit> <cmd>`, e.g. `timeout -k 10s 10m make test`.
   If `timeout` is missing, use `gtimeout` (GNU coreutils). If neither exists, use the
-  Bash tool's `timeout` parameter (10 min at most, foreground only) and note that in
-  `log.md`. Then nothing bounds a background run: keep runs in the foreground, and
-  replace the CI `--watch` with a `gh pr checks <pr>` call every few minutes until
-  the CI wait limit.
-- **Bash tool timeout:** the tool caps foreground commands at 10 min. For a limit
-  up to about 8 min, run in the foreground with the tool's timeout a little above
-  the limit (e.g. limit + 1 min), so the wrapper fires first. For a longer limit
+  shell tool's own timeout (in Claude Code, the Bash tool's `timeout` parameter, 10
+  min at most, foreground only) and note that in `log.md`. Then nothing bounds a
+  background run: keep runs in the foreground, and replace the CI `--watch` with a
+  `gh pr checks <pr>` call every few minutes until the CI wait limit.
+- **The agent's command timeout:** in Claude Code, the Bash tool caps foreground
+  commands at 10 min. For a limit up to about 8 min, run in the foreground with
+  the tool's timeout a little above the limit (e.g. limit + 1 min), so the wrapper
+  fires first. For a longer limit
   (a 10 min suite, the CI wait), run the wrapped command with `run_in_background`:
   the wrapper bounds it and you are notified when it exits. Wait for that
   notification and take the exit code from it; don't report or move on while the
   check is still running, and don't edit the files it is checking meanwhile. The
   wrapper also kills
-  the process it started, which the Bash tool's timeout does not.
+  the process it started, which the Bash tool's timeout does not. In another
+  agent, use its own way to run a command in the background and be told when it
+  exits. If it has none, keep runs in the foreground within its command timeout,
+  split a long suite into parts that fit, and poll CI with `gh pr checks <pr>` as
+  above.
 - **Exit codes:** 124 (or 137, after the `-k` kill) means "timed out". Any other
   non-zero code is a normal failure. In a pipeline, `$?` is the last command's
   code, so cut output with `(set -o pipefail; timeout ... <cmd> 2>&1 | tail -20);
@@ -80,13 +85,14 @@ This workflow is long. Keep the main context for what only it can do: talking
 to the user, decisions about scope and design, and the gates between phases.
 Hand self-contained, noisy steps to subagents, and take back only short
 reports. The brief for each subagent is in [subagent-briefs.md](subagent-briefs.md).
-Read that file the first time you delegate. This skill's files are in
-`${CLAUDE_SKILL_DIR}`; use that path wherever a brief says `<skill dir>`.
+Read that file the first time you delegate. This skill's files are in its folder
+(in Claude Code, `${CLAUDE_SKILL_DIR}`; elsewhere, the folder this SKILL.md was
+loaded from); use its absolute path wherever a brief says `<skill dir>`.
 
 | Step | Where it runs | Why |
 |---|---|---|
 | Talking to the user, scope and design decisions, triage verdicts | main | needs the user and the whole picture |
-| Code exploration | read-only subagent (e.g. `Explore`) | many file reads, small summary |
+| Code exploration | read-only subagent (in Claude Code, `Explore`) | many file reads, small summary |
 | Implementation and fixes | implementer subagent | edits plus check output; result is a diff |
 | Review | `code-review` skill or reviewer subagent | a fresh context is the point |
 | Checking review findings | read-only subagent | reading code to confirm or refute claims |
@@ -97,31 +103,32 @@ Read that file the first time you delegate. This skill's files are in
 Rules for delegating:
 - **Pass notes through files, not through long prompts.** Keep the shared state in a
   notes directory outside the work tree, `NOTES`. Where it is depends on the session:
-  - **Background worktree session with a job dir** (e.g. one started by
-    `claude --bg --worktree`, as `/work-backlog` does): `$CLAUDE_JOB_DIR` is set and
-    you are in a linked worktree. `NOTES` is
+  - **Background worktree session with a job dir** (Claude Code only; e.g. one
+    started by `claude --bg --worktree`, as work-backlog does): `$CLAUDE_JOB_DIR` is
+    set and you are in a linked worktree. `NOTES` is
     `$CLAUDE_JOB_DIR/tmp/implement-issue/<issue-number>`. Worktree isolation refuses
     writes to the main checkout, its `.git` included, so the notes can't go there.
-    `/work-backlog` looks for them in this place.
+    work-backlog looks for them in this place.
   - **Otherwise** (the main checkout, or no `$CLAUDE_JOB_DIR`): `NOTES` is
     `<git-common-dir>/implement-issue/<issue-number>`. It is inside `.git`, so it is
     never committed. This is the only place for a session without a job dir. If
     creating this directory or writing a notes file in it is refused (e.g. an
     isolated `claude --worktree` session without `--bg`), stop before any other work
     and tell the user, in one message, that notes can't be kept in this session and
-    to run `/implement-issue` from the main checkout, or as a background worktree
-    session (`claude --bg --worktree`), which has a job dir. Never write the notes
-    anywhere else.
+    to run implement-issue from the main checkout, or, in Claude Code, as a
+    background worktree session (`claude --bg --worktree`), which has a job dir.
+    Never write the notes anywhere else.
 
   To tell them apart, run plain, separate commands: `echo "$CLAUDE_JOB_DIR"` (empty
   means no job dir; if it is empty but the system prompt names a job dir, use that
   absolute path), `git rev-parse --path-format=absolute --git-dir` and
   `git rev-parse --path-format=absolute --git-common-dir` (they differ in a linked
   worktree). Then write the resulting absolute path into every command and tool call
-  that uses `NOTES`. Isolation refuses `$(git rev-parse …)` inside a compound command
-  and `cd <notes> && cat > file <<EOF`: create the directory with a plain `mkdir -p`
-  and write the notes files with the Write and Edit tools. Hand subagents the
-  absolute paths, not the content.
+  that uses `NOTES`. Claude Code's worktree isolation refuses `$(git rev-parse …)`
+  inside a compound command and `cd <notes> && cat > file <<EOF`: create the
+  directory with a plain `mkdir -p` and write the notes files with the file-writing
+  tools (in Claude Code, Write and Edit). Hand subagents the absolute paths, not the
+  content.
   - `brief.md`: issue link, goal, acceptance criteria, out of scope, assumptions, and
     the repo's exact build/test/lint/run commands, each with its time limit (see
     "Time limits on blocking commands").
@@ -129,7 +136,7 @@ Rules for delegating:
   - `log.md`: what each phase did, one short entry per phase or review round:
     findings and verdicts, manual checks and what you saw, CI fixes. Start each entry
     with the phase it belongs to (`Phase 4: implement`, `Review round 2`, `Manual
-    verification`, `PR`, `CI`), as a heading or a `- ` line: `/work-backlog` reads the
+    verification`, `PR`, `CI`), as a heading or a `- ` line: work-backlog reads the
     phase from the last entry.
   - `follow-ups.md`: real out-of-scope problems found along the way, one `##` entry
     each: a title naming the concern, the problem, where it is (module or function)
@@ -148,6 +155,11 @@ Rules for delegating:
   code is.
 - **Don't delegate what is cheap.** A one-line fix or a single command is faster done
   directly than briefed.
+- **No subagents?** If the agent can't start subagents, run each step inline from
+  its brief, one at a time, and keep only its short report in `log.md`. The review
+  needs a fresh eye: commit first, then review from `git diff` and `brief.md` only,
+  as the Reviewer brief says, judging the code as written and not by the plan's
+  intent. Check findings by reopening the code, not from memory.
 
 ## Phase 1: Start from a fresh default branch
 
@@ -155,15 +167,16 @@ Rules for delegating:
 2. Find the default branch (`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`),
    check it out and fast-forward it from the remote (`git pull --ff-only`).
    **In a linked worktree** (`git rev-parse --git-dir` differs from
-   `git rev-parse --git-common-dir`, e.g. a session started by `/work-backlog`),
+   `git rev-parse --git-common-dir`, e.g. a session started by work-backlog),
    the default branch is usually checked out in the main checkout, so don't check it
    out. Run `git fetch origin <default-branch>` instead, and in Phase 4 create the
    feature branch from `origin/<default-branch>`.
 3. If the issue lives in a different repo than the current directory, **Ask**.
 4. Work out `NOTES` (see "Pass notes through files") and create it:
    `mkdir -p <absolute notes path>`. If that is refused, stop here, before any code
-   is touched, as that rule says: tell the user to run from the main checkout or
-   with `claude --bg --worktree`, and don't choose another directory.
+   is touched, as that rule says: tell the user to run from the main checkout or,
+   in Claude Code, with `claude --bg --worktree`, and don't choose another
+   directory.
 
 ## Phase 2: Understand the requirements
 
@@ -314,7 +327,7 @@ service), say so plainly and describe what a human should check.
      `- PR: follow-ups filed: #a, #b` line to `log.md`. If filing one fails, keep
      it as plain text in the PR's Follow-ups section and say so in the report.
 
-   Don't search for duplicates: triage in `/work-backlog` does that, and outside it
+   Don't search for duplicates: triage in work-backlog does that, and outside it
    the follow-ups wait in `needs-triage` for the user.
 3. Open the PR with `gh pr create`, written from `brief.md`, `plan.md` and `log.md`.
    Fill the repo's PR template if there is one. Otherwise include:
@@ -361,7 +374,7 @@ Report to the user briefly:
 - Assumptions, the follow-up issues filed and anything you couldn't verify.
 
 As the very last step, write the same report to `$NOTES/result.md`, whose first
-line is exactly one of these, so a caller such as `/work-backlog` can read the outcome:
+line is exactly one of these, so a caller such as work-backlog can read the outcome:
 
 - `status: pr-open <pr-url> ci=<green|red|pending>`
 - `status: stopped <one-line reason>` (blocked, needs a decision, or split proposed)
