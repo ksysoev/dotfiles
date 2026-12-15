@@ -17,13 +17,21 @@
 # Git identity, included by .config/git/config (the work profile renders these from vars).
 "~/.config/git-profile/identity" = { source = "~/Documents/Dev/dotfiles/.config/git/home/identity" }
 "~/.config/git-profile/allowed_signers" = { source = "~/Documents/Dev/dotfiles/.config/git/home/allowed_signers" }
-# Personal skills, linked one by one: ~/.claude/skills/synced is reserved for claude.ai.
+# Personal skills from skills/, linked one by one: ~/.claude/skills/synced is reserved
+# for claude.ai, and other tools may add their own skills to ~/.agents/skills.
 # They work on GitHub issues and PRs, so work machines don't get them.
-"~/.claude/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/claude/skills/implement-issue" }
-"~/.claude/skills/plan-feature" = { source = "~/Documents/Dev/dotfiles/claude/skills/plan-feature" }
-"~/.claude/skills/plan-refactor" = { source = "~/Documents/Dev/dotfiles/claude/skills/plan-refactor" }
-"~/.claude/skills/review-issues" = { source = "~/Documents/Dev/dotfiles/claude/skills/review-issues" }
-"~/.claude/skills/work-backlog" = { source = "~/Documents/Dev/dotfiles/claude/skills/work-backlog" }
+# Shared skills: ~/.agents/skills is read by Codex, opencode, Kiro CLI and Copilot CLI,
+# ~/.claude/skills by Claude Code (and opencode).
+"~/.agents/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/skills/implement-issue" }
+"~/.agents/skills/plan-feature" = { source = "~/Documents/Dev/dotfiles/skills/plan-feature" }
+"~/.agents/skills/plan-refactor" = { source = "~/Documents/Dev/dotfiles/skills/plan-refactor" }
+"~/.agents/skills/review-issues" = { source = "~/Documents/Dev/dotfiles/skills/review-issues" }
+"~/.claude/skills/implement-issue" = { source = "~/Documents/Dev/dotfiles/skills/implement-issue" }
+"~/.claude/skills/plan-feature" = { source = "~/Documents/Dev/dotfiles/skills/plan-feature" }
+"~/.claude/skills/plan-refactor" = { source = "~/Documents/Dev/dotfiles/skills/plan-refactor" }
+"~/.claude/skills/review-issues" = { source = "~/Documents/Dev/dotfiles/skills/review-issues" }
+# Claude Code only: it drives the claude CLI and Claude Code background sessions.
+"~/.claude/skills/work-backlog" = { source = "~/Documents/Dev/dotfiles/skills/work-backlog" }
 
 # SSH: keys live in ~/.ssh, passphrases in the macOS Keychain. Host-specific
 # entries stay in the unmanaged part of ~/.ssh/config (kept out of this repo).
