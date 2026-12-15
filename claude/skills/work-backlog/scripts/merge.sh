@@ -32,10 +32,17 @@
 #                                      red, conflict, behind (base branch
 #                                      moved on) or changes-requested:
 #                                      the details for the worker are in
-#                                      <file> (<git-common-dir>/implement-issue/
-#                                      <issue>/merge-fix-<k>.md), and its
-#                                      result.md was renamed to result.<k>.md
-#                                      so watch.sh sees it working again.
+#                                      <file> (merge-fix-<k>.md in the worker's
+#                                      notes directory, where it reads and
+#                                      writes: notes_dir in lib/notes.sh, the
+#                                      first of <git-common-dir>/
+#                                      implement-issue/<issue>/, <jobs>/
+#                                      <session>/tmp/implement-issue/<issue>/
+#                                      and <jobs>/<session>/tmp/notes/ that
+#                                      has files, else the first), and its
+#                                      result.md there was renamed to
+#                                      result.<k>.md so watch.sh sees it
+#                                      working again.
 #                                      behind uses no attempt: <k> is the
 #                                      attempts so far, the files are named
 #                                      merge-fix-behind-<epoch>.md and
@@ -78,8 +85,9 @@ LOCK_WAIT_SEC="${LOCK_WAIT_SEC:-30}"
 LOCK_STALE_SEC="${LOCK_STALE_SEC:-120}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
-common="$(git rev-parse --path-format=absolute --git-common-dir)"
-notes="$common/implement-issue/$issue"
+# shellcheck source=SCRIPTDIR/lib/notes.sh
+. "$here/lib/notes.sh"
+notes="$(notes_dir "$issue" "$id")"
 prs="$state/prs.tsv"
 lock="$state/prs.lock"
 mkdir -p "$state"

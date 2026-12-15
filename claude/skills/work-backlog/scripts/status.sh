@@ -14,9 +14,12 @@
 # that the run hasn't started; added this run counts the issues issues.sh saw
 # appear during the run (<state-dir>/issues.tsv), gone ones included.
 #
-# Phase comes from the worker's notes (<git-common-dir>/implement-issue/<n>/):
-# the first line of result.md, else the last log.md entry that names a phase,
-# else which of plan.md / brief.md exist, else the agent state.
+# Phase comes from the worker's notes directory, the first of
+# <git-common-dir>/implement-issue/<n>/, <jobs>/<session>/tmp/implement-issue/
+# <n>/ and <jobs>/<session>/tmp/notes/ that has files (notes_dir in
+# lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs): the first
+# line of result.md, else the last log.md entry that names a phase, else
+# which of plan.md / brief.md exist, else the agent state.
 # Last activity is the mtime of the session transcript, else of the newest
 # file in the notes dir. PR / CI is the newest PR that closes the issue,
 # then its merge state from <state-dir>/prs.tsv (written by merge.sh):
@@ -49,7 +52,8 @@ milestone="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=SCRIPTDIR/lib/agent.sh
 . "$here/lib/agent.sh"
-common="$(git rev-parse --path-format=absolute --git-common-dir)"
+# shellcheck source=SCRIPTDIR/lib/notes.sh
+. "$here/lib/notes.sh"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 titles="$state/titles.tsv"
@@ -203,7 +207,7 @@ rows=0
 while IFS=$'\t' read -r issue id reported _; do
   [ -z "${issue:-}" ] && continue
   rows=$((rows + 1))
-  notes="$common/implement-issue/$issue"
+  notes="$(notes_dir "$issue" "$id")"
   row="$(agent_status "$agents" "$id")"
   rc=$?
   IFS=$'\t' read -r cur kind sid _ <<<"$row"
