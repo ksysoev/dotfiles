@@ -10,7 +10,8 @@ allowed-tools: Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr checks *) Bas
 # Implement a GitHub issue end to end
 
 Issue: `$issue`. Review rounds: `$rounds` (if it is empty, pick it yourself from
-the size of the change; see "Choosing the number of review rounds").
+the size of the change; see "Choosing the number of review rounds"). Claude Code
+fills both in; in another agent, take them from the message that started this skill.
 
 You own this issue until there is an open, green pull request for it. Work through
 the phases in order and keep a todo list with one item per phase. Don't stop
@@ -157,8 +158,8 @@ Rules for delegating:
   directly than briefed.
 - **No subagents?** If the agent can't start subagents, run each step inline from
   its brief, one at a time, and keep only its short report in `log.md`. The review
-  needs a fresh eye: commit first, then review from `git diff` and `brief.md` only,
-  as the Reviewer brief says, judging the code as written and not by the plan's
+  needs a fresh eye: review from `git diff <default-branch>...HEAD`, `brief.md` and
+  the repo's instructions only, as the Reviewer brief says, judging the code as written and not by the plan's
   intent. Check findings by reopening the code, not from memory.
 
 ## Phase 1: Start from a fresh default branch

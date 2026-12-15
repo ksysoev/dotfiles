@@ -1,6 +1,6 @@
 ---
 name: plan-refactor
-description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, designs the interface of each picked depth finding with parallel design subagents for the user to choose from, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
+description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, designs the interface of each picked depth finding with parallel design subagents for the user to choose from, and plans the picked ones with the plan-feature skill's rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
 argument-hint: "[path] [--focus maintainability,abstractions,stability,performance,depth]"
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
@@ -8,7 +8,8 @@ allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *)
 
 # Plan refactorings from the state of the code
 
-Arguments: `$ARGUMENTS`
+Arguments: `$ARGUMENTS` (Claude Code fills this in; in another agent, take them from
+the message that started this skill)
 
 The plan-feature skill starts from requirements. This skill starts from the code: it
 finds the problems that cost the project something today, proves each one, and
@@ -186,7 +187,8 @@ if the agent lets you pick a subagent's model, pick the strongest.
 3. Give every candidate an id by dimension: `M1`, `A1`, `S1`, `P1`, `D1` and so on.
 
 Without subagents, analyze inline one dimension at a time from its brief, and save
-each report before you start the next.
+each report before you start the next. The briefs' read-only rule covers the work
+tree; saving the reports and verdicts to `$NOTES` is still your job.
 
 ## Phase 5: Verify
 
@@ -210,12 +212,15 @@ each report before you start the next.
    the survivors to `findings.md`. A confirmed finding with `breaking: yes` is
    *needs a breaking change*.
 
-Without subagents, verify inline but keep it independent. Finish Phase 4 and save
-every report first. Then take one candidate at a time, from verify-brief.md filled
+Without subagents, keep the verifier independent another way. If the agent can,
+run each verification in a fresh session given only verify-brief.md, filled in
+for that candidate. Otherwise verify inline: finish Phase 4 and save every report
+first. Then take one candidate at a time, from verify-brief.md filled
 with only that candidate's fields. Re-read the code at its location from scratch;
 don't reopen `candidates/`, the analyst's reasoning or other verdicts. Try to
 refute it before you confirm it. Save `verify/<id>.md` before you start the next.
-Say in the final report that verification ran inline, without a separate context.
+Mark each inline verdict `inline` in `findings.md`, and say in the final report
+that verification ran inline, without a separate context.
 
 ## Phase 6: Overview and pick
 
@@ -277,9 +282,10 @@ differences:
      whether to plan it (only when there is one), to plan the finding without a
      designed interface (the fix as the verifier left it), or to leave the
      finding out. Then skip to step 5.
+
      Without subagents, write the designs inline one constraint at a time, each
      saved before the next, without rereading the other designs while you write
-     one.
+     one. The failure rules above still apply to each.
   3. **Show** every design to the user, one after another: its interface, its
      usage example, what it hides, its dependencies and its trade-offs. Then
      compare them by depth (leverage per unit of interface), locality (where

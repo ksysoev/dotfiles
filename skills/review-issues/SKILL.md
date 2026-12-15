@@ -8,7 +8,8 @@ allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr view *) Ba
 
 # Review needs-review issues with the user
 
-Arguments: `$ARGUMENTS`
+Arguments: `$ARGUMENTS` (Claude Code fills this in; in another agent, take them from
+the message that started this skill)
 
 Issues get the `needs-review` label when work-backlog (Claude Code only) triage
 can't decide on them, and people add it by hand. They wait for a person, and nothing

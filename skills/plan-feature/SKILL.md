@@ -8,7 +8,8 @@ allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *)
 
 # Plan a feature into GitHub issues
 
-Requirements: `$ARGUMENTS`
+Requirements: `$ARGUMENTS` (Claude Code fills this in; in another agent, take them
+from the message that started this skill)
 
 If that is a file path, read the file. If it is an issue URL or number, read it with
 `gh issue view <issue> --comments`. If it is empty, ask the user for the requirements
@@ -37,7 +38,8 @@ Work through the phases in order. Stop only at the **Ask** checkpoints.
   `AskUserQuestion`), not a question in the chat that they have to type an answer to.
   If the agent has no such tool, ask in plain text: number the questions, list each
   question's options under it as a numbered list, tell the user they can answer with
-  the numbers or in their own words, then end your turn and wait. Either way, *the
+  the numbers (several, such as `1, 3`, where a question takes more than one) or in
+  their own words, which count as *Other*, then end your turn and wait. Either way, *the
   dialog* below means that question:
   - Give each question 2–4 concrete options. Put your recommended option first,
     end its label with `(Recommended)`, and say why in its description.
