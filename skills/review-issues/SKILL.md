@@ -8,39 +8,42 @@ allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr view *) Ba
 
 # Review needs-review issues with the user
 
-Arguments: `$ARGUMENTS`
+Arguments: `$ARGUMENTS` (Claude Code fills this in; in another agent, take them from
+the message that started this skill)
 
-Issues get the `needs-review` label when `/work-backlog` triage can't decide on them,
-and people add it by hand. They wait for a person, and nothing starts them. This
-skill is that person's tool: check each issue, settle its open questions with the
-user, and leave it either ready for `/implement-issue` to pick up cold, or closed,
-split or deferred with a comment that says why.
+Issues get the `needs-review` label when work-backlog (Claude Code only) triage
+can't decide on them, and people add it by hand. They wait for a person, and nothing
+starts them. This skill is that person's tool: check each issue, settle its open
+questions with the user, and leave it either ready for the implement-issue skill to
+pick up cold, or closed, split or deferred with a comment that says why.
 
-It is `/plan-feature` applied to an issue that already exists. Its rules apply here
-and are not repeated: read [plan-feature](../plan-feature/SKILL.md) and its
-[issue templates](../plan-feature/issue-templates.md) (in
-`${CLAUDE_SKILL_DIR}/../plan-feature/`) before Phase 3. This file says only what
-differs. Like `/plan-feature`, it plans and doesn't build: write no code and change
+It is the plan-feature skill applied to an issue that already exists. Its rules
+apply here and are not repeated: read [plan-feature](../plan-feature/SKILL.md) and
+its [issue templates](../plan-feature/issue-templates.md) (in the plan-feature
+skill's folder, next to this one) before Phase 3. This file says only what
+differs. Like plan-feature, it plans and doesn't build: write no code and change
 no files in the work tree.
 
 ## Ground rules
 
-- `/plan-feature`'s ground rules all hold: facts are your job and decisions the
+- plan-feature's ground rules all hold: facts are your job and decisions the
   user's, the repo's conventions come first, no silent assumptions, the project's
-  words, and every Ask goes through the dialog (`AskUserQuestion`).
+  words, every Ask goes through the dialog (the question tool, in Claude Code
+  `AskUserQuestion`, or plain text where the agent has none), and subagents run
+  inline where the agent has none.
 - **Nothing is written to GitHub without approval of that issue's full draft**:
   every body, comment, close, label, milestone and blocker change. Approval covers
   one issue; the next one gets its own.
 - **Checking is read-only.** The check subagents only read, and so do you until an
-  issue's draft is approved. `allowed-tools` pre-approves only reads, so each write
-  also goes through the user's normal permission flow.
-- Only `needs-review` issues. `needs-triage` is `/work-backlog`'s job.
+  issue's draft is approved. In Claude Code, `allowed-tools` pre-approves only
+  reads, so each write also goes through the user's normal permission flow.
+- Only `needs-review` issues. `needs-triage` is work-backlog's job.
 - Keep the `follow-up` label and the `<!-- follow-up-of: #n -->` marker: they record
   where an issue came from.
 
 Keep notes in `NOTES="$(git rev-parse --git-common-dir)/review-issues"` (inside
 `.git`, never committed; outside a git checkout, in a scratch folder), one folder per issue: `<n>/check.md` (the check report),
-`<n>/decisions.md` (the settled decisions, as in `/plan-feature`), and the drafts
+`<n>/decisions.md` (the settled decisions, as in plan-feature), and the drafts
 (`<n>/body.md`, `<n>/comment.md`, `<n>/issues/NN-<slug>.md` for a split). They
 survive context compaction and let you publish with `--body-file`.
 
@@ -70,9 +73,9 @@ survive context compaction and let you publish with `--body-file`.
 Before anything is discussed, check every issue in scope, so the user never waits
 between issues and overlaps inside the batch show up.
 
-1. Start one read-only subagent per issue (e.g. `Explore`), at most 4 at a time,
-   each with a fresh context and the brief in
-   [check-brief.md](check-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole prompt.
+1. Start one read-only subagent per issue (in Claude Code, `Explore`), at most 4 at
+   a time, each with a fresh context and the brief in
+   [check-brief.md](check-brief.md) (in this skill's folder) as its whole prompt.
    Give it the repo, the other issues in scope as `number  title` lines, and
    whether it can read the code (Phase 1 step 2).
 2. Save each report to `$NOTES/<n>/check.md` as it arrives. A report that breaks
@@ -102,7 +105,7 @@ For each issue:
 1. **Re-read it** (`gh issue view <n> -R <repo> --json state,labels,updatedAt,comments`).
    If it was closed, lost `needs-review` or got new comments since the check, tell
    the user; skip a closed one, and take new comments into account.
-2. **Settle the open questions.** Grill as in `/plan-feature` Phase 2 (decision
+2. **Settle the open questions.** Grill as in plan-feature Phase 2 (decision
    frontier, at most 4 questions a round, recommended option first, answers into
    `decisions.md`), with these differences:
    - The scan covers the issue as it stands: what the check found, the `open:`
@@ -113,7 +116,7 @@ For each issue:
      evidence in the option descriptions when it helps the user decide.
    - The outcome is a decision too: put the check's recommendation first, and
      offer the other fitting outcomes as options.
-   - Skip `/plan-feature`'s confirmation of the shared understanding: the full
+   - Skip plan-feature's confirmation of the shared understanding: the full
      draft in step 3 is what the user confirms.
 3. **Draft the outcome** (see **Outcomes**) into the notes, then **Ask** for
    approval. First print, as text, everything that will be written: the full new
@@ -134,10 +137,10 @@ Every `gh issue` command below also takes `-R <repo>`, and every `gh api` call
 
 **Blockers and milestone** found in the check and agreed go along with the ready
 and defer outcomes: `gh issue edit <n> --add-blocked-by <m,m> --milestone
-"<title>"` (reuse a milestone as in `/plan-feature` Phase 3), and
+"<title>"` (reuse a milestone as in plan-feature Phase 3), and
 `--remove-blocked-by <m>` for an existing edge the review dropped (the check
 lists the current ones). Then check the edges
-landed as in `/plan-feature` Phase 5, steps 3 and 4.
+landed as in plan-feature Phase 5, steps 3 and 4.
 
 **Issues it blocks.** Before a close or a split, read what the issue blocks:
 `gh issue view <n> --json blocking`. `backlog.sh` counts only open blockers, so
@@ -149,10 +152,10 @@ the user sees it before approving.
 
 ### Ready
 
-The issue becomes one spec that reads cold, because `/implement-issue` and
-`/work-backlog`'s `backlog.sh` read only the issue.
+The issue becomes one spec that reads cold, because implement-issue and
+work-backlog's `backlog.sh` read only the issue.
 
-- **Body** (`$NOTES/<n>/body.md`): `/plan-feature`'s *Single issue* template, or
+- **Body** (`$NOTES/<n>/body.md`): plan-feature's *Single issue* template, or
   its *Child issue* template when the issue is in a milestone whose description
   holds the shared context. Use the repo's issue template if it has one. Then the
   original, at the end:
@@ -185,7 +188,7 @@ The issue becomes one spec that reads cold, because `/implement-issue` and
   milestone), `gh issue comment <n> --body-file $NOTES/<n>/comment.md`, and last
   `gh issue edit <n> --remove-label needs-review`, after the edge check and any
   text fallback, so nothing starts the issue before its body and blockers are in
-  place. A running `/work-backlog` then sees it as `changed`,
+  place. A running work-backlog then sees it as `changed`,
   `ready` or `blocked`.
 
 ### Close
@@ -199,7 +202,7 @@ The issue becomes one spec that reads cold, because `/implement-issue` and
 
 ### Split
 
-The issue is planned again as several slices with `/plan-feature`'s Phase 3 rules
+The issue is planned again as several slices with plan-feature's Phase 3 rules
 (tracer bullets, dependencies, milestones), drafted and checked as in its Phase 4
 (issues in `$NOTES/<n>/issues/`, milestone descriptions in
 `$NOTES/<n>/milestones/`), and published as in its Phase 5, steps 1 to 4. When
@@ -211,13 +214,13 @@ move as above.
 Each slice of a follow-up keeps the `follow-up` label and the `follow-up-of`
 marker of the original.
 
-Approval is this skill's Phase 4 step 3, asked as `/plan-feature`'s Phase 4
+Approval is this skill's Phase 4 step 3, asked as plan-feature's Phase 4
 dialog (the plan, the labels, reused milestones), with "Skip this issue for now"
 as one of the plan question's options (in place of a change option, to stay within 4). Print its breakdown, milestone
 descriptions and slice bodies, plus the original's close comment and every edge
 moved on other issues.
 
-Once the slices exist, close the original instead of `/plan-feature`'s Phase 5
+Once the slices exist, close the original instead of plan-feature's Phase 5
 step 5: `gh issue close <n> --reason "not planned" --comment "<split into #a, #b,
 #c; the decisions are in them>"`, with the real numbers.
 
@@ -237,5 +240,6 @@ Report briefly:
   skipped.
 - The milestones created or reused, and any dependency that fell back to text.
 - The assumptions recorded in the issues.
-- The next step: `/work-backlog` to work the ready issues, or `/implement-issue
-  <n>` for one of them.
+- The next step: work-backlog to work the ready issues (in Claude Code,
+  `/work-backlog`), or the implement-issue skill for one of them (in Claude Code,
+  `/implement-issue <n>`).

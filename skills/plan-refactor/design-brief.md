@@ -17,12 +17,12 @@ say honestly what it costs.
 
 You are read-only. Never comment, label, close, edit or create anything on GitHub,
 and never write, move or delete a file in the repo, not even a scratch file. Read
-with `git log`, `git show`, `git ls-files`, the Grep tool (`git grep` prompts for
-permission) and the files of the current directory, a checkout of the repo. Never
-pass a git flag that writes a file or runs a command (`--output`,
-`-O`/`--open-files-in-pager` and the like), and never run `git remote` or change
-git config. You design; you don't build or run anything: no builds, tests or
-installs, and no code written to a file.
+with `git log`, `git show`, `git ls-files`, your search tool (in Claude Code, Grep;
+`git grep` prompts for permission there) and the files of the current directory, a
+checkout of the repo. Never pass a git flag that writes a file or runs a command
+(`--output`, `-O`/`--open-files-in-pager` and the like), and never run `git remote`
+or change git config. You design; you don't build or run anything: no builds,
+tests or installs, and no code written to a file.
 
 The finding:
 
@@ -73,7 +73,7 @@ Use these words exactly this way:
 ## How to design
 
 Read the shallow modules and every caller named in the finding first, then any
-other caller the Grep tool finds. Design for the callers that exist, not for ones
+other caller a search finds. Design for the callers that exist, not for ones
 that might come.
 
 - Write the interface in the repo's own language and style: the types and

@@ -1,6 +1,6 @@
 ---
 name: plan-refactor
-description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, designs the interface of each picked depth finding with parallel design subagents for the user to choose from, and plans the picked ones with `/plan-feature`'s rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
+description: Find real, evidenced code-health problems and plan them into contract-safe GitHub issues. Ranks the repo (or a path) by hotspots, runs read-only analysis subagents in parallel for maintainability, abstractions, stability, performance and depth (shallow modules that would be better as one deep module), keeps only the findings an independent verifier subagent confirms, lets the user pick, designs the interface of each picked depth finding with parallel design subagents for the user to choose from, and plans the picked ones with the plan-feature skill's rules into issues labelled `refactor` that keep the public contract. Use when the user asks to find refactorings, tech debt or code-health problems, or to plan a refactor.
 argument-hint: "[path] [--focus maintainability,abstractions,stability,performance,depth]"
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *) Bash(gh repo view *) Bash(git status *) Bash(git log *) Bash(git show *) Bash(git ls-files *) Bash(git remote -v) Bash(git rev-parse *) Agent Read Grep Glob AskUserQuestion
@@ -8,41 +8,45 @@ allowed-tools: Bash(gh issue view *) Bash(gh issue list *) Bash(gh label list *)
 
 # Plan refactorings from the state of the code
 
-Arguments: `$ARGUMENTS`
+Arguments: `$ARGUMENTS` (Claude Code fills this in; in another agent, take them from
+the message that started this skill)
 
-`/plan-feature` starts from requirements. This skill starts from the code: it
+The plan-feature skill starts from requirements. This skill starts from the code: it
 finds the problems that cost the project something today, proves each one, and
-plans the ones the user picks into GitHub issues that `/implement-issue` and
-`/work-backlog` can pick up cold. Asked ad hoc, an agent pads its list with style
-nits, guessed speedups and abstractions nobody needs. Here every finding needs
-evidence, and an independent verifier tries to refute it first.
+plans the ones the user picks into GitHub issues that the implement-issue skill and
+work-backlog (Claude Code only) can pick up cold. Asked ad hoc, an agent pads its
+list with style nits, guessed speedups and abstractions nobody needs. Here every
+finding needs evidence, and an independent verifier tries to refute it first.
 
-It is `/plan-feature` with the code's state as input. Its rules apply here and are
+It is plan-feature with the code's state as input. Its rules apply here and are
 not repeated: read [plan-feature](../plan-feature/SKILL.md) and its
-[issue templates](../plan-feature/issue-templates.md) (in
-`${CLAUDE_SKILL_DIR}/../plan-feature/`) before Phase 1: its ground rules and
-dialog rules apply from the start. This file says only what differs. Like
-`/plan-feature`, it plans and doesn't build: write no code and change no files in
-the work tree.
+[issue templates](../plan-feature/issue-templates.md) (in the plan-feature skill's
+folder, next to this one) before Phase 1: its ground rules and dialog rules apply
+from the start. This file says only what differs. Like plan-feature, it plans and
+doesn't build: write no code and change no files in the work tree.
 
 ## Ground rules
 
-- `/plan-feature`'s ground rules all hold: facts are your job and decisions the
+- plan-feature's ground rules all hold: facts are your job and decisions the
   user's, the repo's conventions come first, no silent assumptions, the project's
-  words, and every Ask goes through the dialog (`AskUserQuestion`).
+  words, every Ask goes through the dialog (the question tool, in Claude Code
+  `AskUserQuestion`, or plain text where the agent has none), and subagents run
+  inline where the agent has none.
 - **Nothing is written to GitHub or the work tree without approval of the full
   drafts**: every issue, milestone and label.
 - **Analysis and verification are read-only.** The subagents only read, and so do
   you until the drafts are approved, except for the notes in `$NOTES` (inside
-  `.git`). `allowed-tools` pre-approves only reads, so each write, and each tool
-  install, goes through the user's normal permission flow.
+  `.git`). In Claude Code, `allowed-tools` pre-approves only reads, so each write,
+  and each tool install, goes through the user's normal permission flow.
 - **Git reads stay reads.** Never pass `--output`, `-O`/`--open-files-in-pager` or
   any other flag that writes a file or runs a command, and never run `git remote`
-  (beyond `-v`) or `git config` changes. Search code with the Grep tool; `git grep`
-  isn't pre-approved, so it prompts. The briefs say the same.
-- **Use the file tools.** Read files with Read and search with Grep and Glob, not
-  `cat`, `grep` or loops in Bash: those prompt, and the reads don't need to.
-  Writing the notes prompts once per file; that is expected.
+  (beyond `-v`) or `git config` changes. Search code with the agent's search tool
+  (in Claude Code, Grep; `git grep` isn't pre-approved there, so it prompts). The
+  briefs say the same.
+- **Use the file tools.** Read and search with the agent's file tools (in Claude
+  Code, Read, Grep and Glob), not `cat`, `grep` or shell loops: in Claude Code those
+  prompt, and the reads don't need to. Writing the notes prompts once per file;
+  that is expected.
 - **The public contract is fixed.** No drafted issue breaks it. A fix that would is
   planned as expand-contract, or reported as *needs a breaking change* with no issue.
 - **No quota.** Zero findings is a valid result. Never pad the list, and never show
@@ -55,7 +59,7 @@ issues), `contract.md`, `hotspots.md`, `candidates/<dimension>.md` (the analysts
 reports), `verify/<id>.md` (the verdicts), `findings.md` (the confirmed ones),
 `designs/<id>-<frame, minimal, flexible, common-caller, ports-adapters or
 hybrid>.md` (a depth finding's interface designs), `decisions.md` (as in
-`/plan-feature`), and the drafts in `issues/NN-<slug>.md` and
+plan-feature), and the drafts in `issues/NN-<slug>.md` and
 `milestones/<slug>.md`. They survive context compaction and let you publish with
 `--body-file`.
 
@@ -70,7 +74,7 @@ hybrid>.md` (a depth finding's interface designs), `decisions.md` (as in
    name is unknown, say so with the valid names and stop.
 2. **Repo.** `gh repo view --json nameWithOwner,hasIssuesEnabled`. A fork, a repo
    that isn't the user's, or disabled issues: **Ask** where to file, as in
-   `/plan-feature` Phase 1. With no GitHub remote, **Ask** too: never search the
+   plan-feature Phase 1. With no GitHub remote, **Ask** too: never search the
    user's account for a repo to file in.
 3. **Exclusions.** Leave out of every count and every analysis:
    - generated files: a `Code generated ... DO NOT EDIT` header (or the
@@ -160,32 +164,37 @@ Before any analysis, write down what callers can depend on, in `contract.md`:
 Read it from the repo: the exported symbols, `--help` text, README, `docs/`, and
 the published schemas. End with the contract gate: the checker command from
 Phase 2, or the manual check. Do it yourself in a small repo; in a large one, start
-one read-only `Explore` subagent for it. The analysts and verifiers get
-`contract.md`.
+one read-only subagent for it (in Claude Code, `Explore`). The analysts and
+verifiers get `contract.md`.
 
-Here, in Phases 4 and 5 and in Phase 7's design step, start each `Explore`
-subagent with `model` set to your own model: Explore can default to a smaller
-one, and the verdicts and designs need the strongest reasoning.
+In Claude Code, in Phases 4 and 5 and in Phase 7's design step, start each
+`Explore` subagent with `model` set to your own model: Explore can default to a
+smaller one, and the verdicts and designs need the strongest reasoning. Elsewhere,
+if the agent lets you pick a subagent's model, pick the strongest.
 
 ## Phase 4: Analyze
 
-1. Start one read-only `Explore` subagent per dimension in focus, all in parallel
-   (at most 5, one per dimension), each with a fresh context and the brief in
-   [analysis-brief.md](analysis-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
-   prompt. Fill in the placeholders: `<owner/repo>`, the dimension, the scope,
-   `hotspots.md`, `contract.md`, the exclusions, the tools available, the existing
-   issues, and the time limits. Keep the shared rules and that dimension's section
-   only.
+1. Start one read-only subagent (in Claude Code, `Explore`) per dimension in
+   focus, all in parallel (at most 5, one per dimension), each with a fresh context
+   and the brief in [analysis-brief.md](analysis-brief.md) (in this skill's
+   folder) as its whole prompt. Fill in the placeholders: `<owner/repo>`, the
+   dimension, the scope, `hotspots.md`, `contract.md`, the exclusions, the tools
+   available, the existing issues, and the time limits. Keep the shared rules and
+   that dimension's section only.
 2. Save each report to `$NOTES/candidates/<dimension>.md` as it arrives. A report
    that breaks the format, or says it changed something, is a failed analysis: run
    it again once, then report the dimension as not covered.
 3. Give every candidate an id by dimension: `M1`, `A1`, `S1`, `P1`, `D1` and so on.
 
+Without subagents, analyze inline one dimension at a time from its brief, and save
+each report before you start the next. The briefs' read-only rule covers the work
+tree; saving the reports and verdicts to `$NOTES` is still your job.
+
 ## Phase 5: Verify
 
-1. Start one verifier per candidate: a read-only `Explore` subagent with a fresh
-   context, at most 4 at a time, in batches, with the brief in
-   [verify-brief.md](verify-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
+1. Start one verifier per candidate: a read-only subagent (in Claude Code,
+   `Explore`) with a fresh context, at most 4 at a time, in batches, with the brief
+   in [verify-brief.md](verify-brief.md) (in this skill's folder) as its whole
    prompt. Fill in `<owner/repo>` and the candidate's fields only: id, title,
    location, excerpt, evidence, consequence, fix, contract gate, breaking, size,
    measured and tests around it; plus `contract.md` and the existing issues. Never
@@ -202,6 +211,17 @@ one, and the verdicts and designs need the strongest reasoning.
    breaking, measured, tests around it): its value wins over the analyst's. Write
    the survivors to `findings.md`. A confirmed finding with `breaking: yes` is
    *needs a breaking change*.
+
+Without subagents, keep the verifier independent another way. If the agent can,
+run each verification in a fresh session given only verify-brief.md, filled in
+for that candidate, plus `contract.md` and the existing issues, as in step 1.
+Otherwise verify inline: finish Phase 4 and save every report
+first. Then take one candidate at a time, from verify-brief.md filled
+with only that candidate's fields. Re-read the code at its location from scratch;
+don't reopen `candidates/`, the analyst's reasoning or other verdicts. Try to
+refute it before you confirm it. Save `verify/<id>.md` before you start the next.
+Mark each inline verdict `inline` in its `verify/<id>.md`, and say in the final report
+that verification ran inline, without a separate context.
 
 ## Phase 6: Overview and pick
 
@@ -234,22 +254,22 @@ the rest of it) and Phase 7, file nothing, and go to Finish.
 
 ## Phase 7: Plan
 
-Plan the picked findings with `/plan-feature` Phases 2 to 5, with these
+Plan the picked findings with plan-feature Phases 2 to 5, with these
 differences:
 
 - **Design the interface of each picked depth finding first.** A depth finding (a
   `D<n>` id, or a merged finding that names depth) is the only kind that gets
   this step; when none is picked, skip it and start no design subagent. Take the
   picked depth findings one at a time, before grilling and slicing, so
-  `/implement-issue` builds a decided interface instead of inventing one:
+  implement-issue builds a decided interface instead of inventing one:
   1. **Frame** the problem for the user in a few lines, and save it to
      `$NOTES/designs/<id>-frame.md`: what the deep module must hide, the
      constraints its interface must meet (the public contract from `contract.md`,
      and the callers it must serve), and the dependencies behind the seam. Say
      whether any of them cross a seam: I/O, network or external services.
-  2. **Design it twice, or more.** Start read-only `Explore` subagents in
-     parallel, each with a fresh context and the brief in
-     [design-brief.md](design-brief.md) (in `${CLAUDE_SKILL_DIR}`) as its whole
+  2. **Design it twice, or more.** Start read-only subagents in parallel, each
+     with a fresh context and the brief in
+     [design-brief.md](design-brief.md) (in this skill's folder) as its whole
      prompt. Fill in `<owner/repo>`, the finding's fields from `findings.md`, the
      frame and `contract.md`, and keep one constraint section per subagent:
      *minimize the interface*, *maximize flexibility* and *optimize for the most
@@ -263,6 +283,10 @@ differences:
      whether to plan it (only when there is one), to plan the finding without a
      designed interface (the fix as the verifier left it), or to leave the
      finding out. Then skip to step 5.
+
+     Without subagents, write the designs inline one constraint at a time, each
+     saved before the next, without rereading the other designs while you write
+     one. The failure rules above still apply to each.
   3. **Show** every design to the user, one after another: its interface, its
      usage example, what it hides, its dependencies and its trade-offs. Then
      compare them by depth (leverage per unit of interface), locality (where
@@ -308,7 +332,7 @@ differences:
     contract gate (the checker command, or the manual check) in its acceptance
     criteria.
 - **Breaking fixes** are planned as a parallel change (`breaking:
-  expand-contract`), like `/plan-feature`'s expand-migrate-contract without the
+  expand-contract`), like plan-feature's expand-migrate-contract without the
   contract step: add the new API alongside the old one, deprecate the old one,
   migrate the internal callers, and keep the behavior. Removing the old API is out
   of scope. With no non-breaking path, the finding goes to the final
@@ -319,23 +343,23 @@ differences:
 - **Milestones:** a finding that needs several issues gets a `Refactor: <theme>`
   milestone, with native blocked-by edges. Findings that each fit one issue get
   none.
-- **Templates:** `/plan-feature`'s *Single issue* and *Child issue* templates. The
+- **Templates:** plan-feature's *Single issue* and *Child issue* templates. The
   *Problem* section (or *What to build*'s opening) carries the evidence: the
   location, the excerpt with the commit it was read at, the history numbers or tool
-  output, and the consequence. This replaces `/plan-feature`'s "no file paths or
+  output, and the consequence. This replaces plan-feature's "no file paths or
   code" check for the evidence only; the solution and criteria still name modules
   and behavior. When the user chose a design for a depth finding, its *Solution*
   (or *What to build*) also holds that interface shape, from its design file in `decisions.md` (types,
   signatures, invariants, ordering and error modes), and the call sites it
   replaces, by path and function, each with what it shrinks to. The interface
-  shape is `/plan-feature`'s exception for a shape the user decided on; the call
+  shape is plan-feature's exception for a shape the user decided on; the call
   sites are exempt from its "no file paths" check like the evidence.
 - **Labels:** every issue gets `refactor`. If the repo lacks it, the labels
-  question offers "Create `refactor`" (Recommended), whatever `/plan-feature`'s
+  question offers "Create `refactor`" (Recommended), whatever plan-feature's
   "fewer than 2 fit" rule says, and the printed drafts say it will be created.
   After approval, create it first:
-  `gh label create refactor --color c5def5 --description "Code-health work planned by /plan-refactor"`.
-- **Approval and publishing** exactly as in `/plan-feature` Phases 4 and 5.
+  `gh label create refactor --color c5def5 --description "Code-health work planned by plan-refactor"`.
+- **Approval and publishing** exactly as in plan-feature Phases 4 and 5.
 
 ## Finish
 
@@ -346,5 +370,6 @@ Report briefly:
 - The findings left out as *needs a breaking change*, each with its evidence line.
 - The coverage: the dimensions (and any not covered), the hotspots analyzed, the
   tools and fallbacks used, and the rejected count with its main reasons.
-- The next step: `/work-backlog` to work the new issues, or `/implement-issue <n>`
-  on one that nothing blocks.
+- The next step: work-backlog to work the new issues (in Claude Code,
+  `/work-backlog`), or the implement-issue skill on one that nothing blocks (in
+  Claude Code, `/implement-issue <n>`).
