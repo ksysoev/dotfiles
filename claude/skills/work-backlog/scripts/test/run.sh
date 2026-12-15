@@ -4,7 +4,8 @@
 # Fixture test of the block rules in lib/agent.sh and of the three scripts
 # that use them (watch.sh, pending.sh, status.sh), and of where lib/notes.sh
 # finds a worker's notes (.git or its job dir) in watch.sh, status.sh,
-# notes.sh and merge.sh. Runs them against a fake `claude` (agents from
+# notes.sh and merge.sh, and of keep-notes.sh copying them into .git before
+# claude rm. Runs them against a fake `claude` (agents from
 # fixtures/agents.json, or a failing call) and a failing `gh` (which answers
 # gate.sh's calls when FAKE_GH_PR is set), with the transcripts in fixtures/
 # and the jobs dir under CLAUDE_CONFIG_DIR, from a throwaway git repo (not the
@@ -16,7 +17,7 @@ scripts="$(dirname "$test_dir")"
 fixtures="$test_dir/fixtures"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 # Fake claude and gh.
 mkdir -p "$tmp/bin"
@@ -357,6 +358,46 @@ check "watch notes after fix: finished again" "finished 101 j-notes status: pr-o
 out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 104 j-git 4 2>/dev/null)"
 check "merge .git notes: fix line" "fix 104 4 conflict 1/2 $git_notes/104/merge-fix-1.md" "$out"
 check "merge .git notes: result moved" "no result.md" "$([ -e "$git_notes/104/result.md" ] && echo result.md || echo no result.md)"
+
+# --- keep-notes.sh: before claude rm, a job-dir worker's notes go to .git.
+# j-notes (101) has result.md, result.1.md and merge-fix-1.md from above.
+for f in log.md plan.md brief.md; do put "$d/$f" "# $f"; done
+# entries <dir> [<glob>]: the names in <dir> matching <glob>, sorted, on one line.
+entries() {
+  find "$1" -mindepth 1 -maxdepth 1 -name "${2:-*}" -exec basename {} \; | sort | paste -sd ' ' -
+}
+want_files="brief.md log.md merge-fix-1.md plan.md result.1.md result.md"
+# A failed copy (implement-issue not writable) changes nothing in .git.
+chmod 555 "$git_notes"
+out="$("$scripts/keep-notes.sh" 101 j-notes)"
+check "keep failed: exit" 1 "$?"
+check "keep failed: line" "keep-failed 101 cannot write to $(dirname "$git_notes")/implement-issue" "$out"
+chmod 755 "$git_notes"
+check "keep failed: nothing in .git" "" "$(entries "$git_notes" 101)$(entries "$git_notes" '.keep*')"
+check "keep failed: source kept" "$want_files" "$(entries "$d")"
+out="$("$scripts/keep-notes.sh" 101 j-notes)"
+check "keep: exit" 0 "$?"
+check "keep: line" "copied 101 $git_notes/101 from $d" "$out"
+check "keep: files" "$want_files" "$(entries "$git_notes/101")"
+check "keep: same content" 0 "$(diff -r "$d" "$git_notes/101" >/dev/null; echo $?)"
+check "keep: no temp dir left" "" "$(entries "$git_notes" '.keep*')"
+check "keep again: kept" "kept 101 $git_notes/101" "$("$scripts/keep-notes.sh" 101 j-notes)"
+# claude rm deletes the job dir: the notes are still found, in .git.
+rm -rf "$jobs/j-notes"
+check "keep after rm: notes.sh" "$git_notes/101" "$("$scripts/notes.sh" 101 j-notes)"
+check "keep after rm: result" "status: pr-open https://github.com/o/r/pull/1 ci=green" "$(head -n 1 "$git_notes/101/result.md")"
+# tmp/implement-issue/<n>/, and an empty .git dir that is replaced.
+check "keep tmp/implement-issue" "copied 102 $git_notes/102 from $jobs/j-ii/tmp/implement-issue/102" \
+  "$("$scripts/keep-notes.sh" 102 j-ii)"
+check "keep into an empty .git dir" "copied 105 $git_notes/105 from $jobs/j-phase/tmp/notes" \
+  "$("$scripts/keep-notes.sh" 105 j-phase)"
+check "keep into an empty .git dir: file" "## Phase 5: review round 1" "$(cat "$git_notes/105/log.md" 2>/dev/null)"
+# A .git worker is left as it is; a worker with no notes has none to keep.
+before="$(entries "$git_notes/104")"
+check "keep .git worker" "kept 104 $git_notes/104" "$("$scripts/keep-notes.sh" 104 j-git)"
+check "keep .git worker: unchanged" "$before" "$(entries "$git_notes/104")"
+check "keep no notes" "none 107 -" "$("$scripts/keep-notes.sh" 107 j-none)"
+check "keep no notes: nothing created" "" "$(entries "$git_notes" 107)"
 
 if [ "$failed" -ne 0 ]; then
   echo "FAILED"
