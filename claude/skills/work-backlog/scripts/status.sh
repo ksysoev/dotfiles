@@ -277,6 +277,8 @@ while IFS=$'\t' read -r issue id reported _; do
     blocked="ended ($cur) with no result: claude attach $id"
   elif [ "$reported" = "stalled" ]; then
     blocked="stalled: idle with no result"
+  elif [ "$reported" = "done-no-result" ]; then
+    blocked="done without result.md, PR open: claude attach $id"
   else
     last="$(awk -F'\t' -v id="$id" '$2 == id && $3 >= t {t = $3; by = $4} END {if (by != "") print by "\t" t}' \
       "$answers" 2>/dev/null)"

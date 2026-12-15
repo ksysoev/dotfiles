@@ -438,6 +438,8 @@ row_state() { awk -F'\t' -v n="$1" '$1 == n {print $3}' "$state/sessions.tsv"; }
 out="$(done_watch)"
 check "done-no-result: event" "done-no-result 201 d-pr 9" "$(grep ' 201 ' <<<"$out")"
 check "done-no-result: recorded" "done-no-result" "$(row_state 201)"
+check "done-no-result: status.sh" "done without result.md, PR open: claude attach d-pr" \
+  "$(blocked_on "$(FAKE_AGENTS="$tmp/agents-done.json" "$scripts/status.sh" "$state" o/r "")" d-pr)"
 check "done-no-result: no PR, no event" "" "$(grep ' 202 ' <<<"$out")"
 check "done-no-result: result in job dir is finished" \
   "finished 203 d-result status: pr-open https://github.com/o/r/pull/8 ci=green" "$(grep ' 203 ' <<<"$out")"
