@@ -65,8 +65,9 @@
 # implement-issue writes as its very last step: the first of
 # <jobs>/<session>/tmp/implement-issue/<issue>/, <jobs>/<session>/tmp/notes/
 # and <git-common-dir>/implement-issue/<issue>/ that has files (notes_dir in
-# lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs). An earlier
-# attempt's notes in .git don't hide a relaunched worker's job dir.
+# lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs), .git only
+# once the job dir is gone, so an earlier attempt's result.md there is never
+# taken for a relaunched worker's.
 # A session can look idle while it waits on a background job (CI), so idle
 # alone is not "finished".
 #

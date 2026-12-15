@@ -14,8 +14,10 @@
 #                                 and checked; the source is left as it is
 #   none <issue> -                the worker left no notes: nothing to keep
 #   keep-failed <issue> <reason>  exit 1: the copy failed and nothing was
-#                                 changed in .git; don't remove the worker,
-#                                 or its notes are lost
+#                                 changed in .git (unless <reason> says where
+#                                 an earlier attempt's notes were left);
+#                                 don't remove the worker, or its notes are
+#                                 lost
 #
 # An earlier attempt's notes already in .git (from a worker removed before
 # the issue was launched again) are not deleted: once the copy is checked,
@@ -99,7 +101,10 @@ if [ -e "$dest" ]; then
   mv "$dest" "$old" 2>/dev/null || fail "cannot move $dest aside"
 fi
 if ! mv "$tmp" "$dest" 2>/dev/null; then
-  [ -n "$old" ] && mv "$old" "$dest" 2>/dev/null
+  if [ -n "$prev" ] && ! mv "$prev" "$dest" 2>/dev/null; then
+    fail "cannot move the copy to $dest; the earlier notes are left in $prev"
+  fi
+  [ -n "$old" ] && [ -z "$prev" ] && mv "$old" "$dest" 2>/dev/null
   fail "cannot move the copy to $dest"
 fi
 [ -n "$old" ] && [ -z "$prev" ] && rm -rf "$old"

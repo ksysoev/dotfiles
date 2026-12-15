@@ -39,8 +39,9 @@
 #                                      implement-issue/<issue>/, <jobs>/
 #                                      <session>/tmp/notes/ and
 #                                      <git-common-dir>/implement-issue/
-#                                      <issue>/ that has files, else the
-#                                      first), and its
+#                                      <issue>/ (once the job dir is gone)
+#                                      that has files, else the first), and
+#                                      its
 #                                      result.md there was renamed to
 #                                      result.<k>.md so watch.sh sees it
 #                                      working again.

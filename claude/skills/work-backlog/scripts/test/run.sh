@@ -290,6 +290,9 @@ put "$jobs/j-plan/tmp/implement-issue/106/plan.md" "# Plan"
 put "$git_notes/109/result.md" "status: pr-open https://github.com/o/r/pull/8 ci=red"
 put "$git_notes/109/log.md" "## PR"
 put "$jobs/j-relaunch/tmp/implement-issue/109/log.md" "## Phase 4: implement"
+# 111 relaunched a moment ago: its job dir exists, with no notes yet.
+put "$git_notes/111/result.md" "status: pr-open https://github.com/o/r/pull/11 ci=red"
+mkdir -p "$jobs/j-fresh/tmp"
 cat >"$tmp/agents-notes.json" <<'EOF'
 [
   {"id": "j-notes", "state": "working", "sessionId": "s-working"},
@@ -298,7 +301,8 @@ cat >"$tmp/agents-notes.json" <<'EOF'
   {"id": "j-git", "state": "working", "sessionId": "s-working"},
   {"id": "j-phase", "state": "working", "sessionId": "s-working"},
   {"id": "j-plan", "state": "working", "sessionId": "s-working"},
-  {"id": "j-relaunch", "state": "working", "sessionId": "s-working"}
+  {"id": "j-relaunch", "state": "working", "sessionId": "s-working"},
+  {"id": "j-fresh", "state": "working", "sessionId": "s-working"}
 ]
 EOF
 notes_cases="101 j-notes $jobs/j-notes/tmp/notes
@@ -308,6 +312,7 @@ notes_cases="101 j-notes $jobs/j-notes/tmp/notes
 105 j-phase $jobs/j-phase/tmp/notes
 106 j-plan $jobs/j-plan/tmp/implement-issue/106
 109 j-relaunch $jobs/j-relaunch/tmp/implement-issue/109
+111 j-fresh $jobs/j-fresh/tmp/implement-issue/111
 107 j-none $jobs/j-none/tmp/implement-issue/107
 108 - $git_notes/108"
 while read -r n id want; do
@@ -319,7 +324,7 @@ check "notes.sh without a session: earlier attempt" "$git_notes/103" "$("$script
 state="$tmp/state-notes"
 mkdir -p "$state"
 : >"$state/sessions.tsv"
-head -n 7 <<<"$notes_cases" | while read -r n id _; do
+head -n 8 <<<"$notes_cases" | while read -r n id _; do
   printf '%s\t%s\tworking\t-\n' "$n" "$id" >>"$state/sessions.tsv"
 done
 notes_watch() { FAKE_AGENTS="$tmp/agents-notes.json" run_watch; }
@@ -333,6 +338,7 @@ check "watch notes: job dir before an earlier attempt" "finished 103 j-both stat
 check "watch notes: .git" "finished 104 j-git status: pr-open https://github.com/o/r/pull/4 ci=green" \
   "$(grep '^finished 104 ' <<<"$out")"
 check "watch notes: relaunched, earlier result.md in .git ignored" "" "$(grep ' 109 ' <<<"$out")"
+check "watch notes: relaunched, no notes yet, earlier result.md ignored" "" "$(grep ' 111 ' <<<"$out")"
 check "watch notes: no other events" "" "$(grep -vE '^finished 10[1-4] ' <<<"$out")"
 
 # phase <table> <id>: the Phase cell of the worker's row.
@@ -345,6 +351,9 @@ check "status notes: job dir before an earlier attempt" "PR open" "$(phase "$out
 check "status notes: log in tmp/notes" "reviewing (round 1)" "$(phase "$out" j-phase)"
 check "status notes: plan in tmp/implement-issue" "implementing" "$(phase "$out" j-plan)"
 check "status notes: relaunched, job dir phase" "implementing" "$(phase "$out" j-relaunch)"
+check "status notes: relaunched, no notes yet" "" "$(phase "$out" j-fresh | grep 'PR open')"
+check "keep relaunched, no notes yet: none" "none 111 -" "$("$scripts/keep-notes.sh" 111 j-fresh)"
+check "keep relaunched, no notes yet: earlier kept" "result.md" "$(ls "$git_notes/111")"
 check "status notes: last activity" 1 "$(awk -F' [|] ' '$3 == "j-phase" {print $5}' <<<"$out" | grep -c 'ago')"
 
 # The relaunched worker finishes: its own result.md is seen.

@@ -16,7 +16,8 @@
 #
 # Phase comes from the worker's notes directory, the first of
 # <jobs>/<session>/tmp/implement-issue/<n>/, <jobs>/<session>/tmp/notes/ and
-# <git-common-dir>/implement-issue/<n>/ that has files (notes_dir in
+# <git-common-dir>/implement-issue/<n>/ (once the job dir is gone) that has
+# files (notes_dir in
 # lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs): the first
 # line of result.md, else the last log.md entry that names a phase, else
 # which of plan.md / brief.md exist, else the agent state.
