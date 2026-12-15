@@ -61,9 +61,16 @@ tmp="$(mktemp -d "$_notes_common/implement-issue/.keep-$issue.XXXXXX" 2>/dev/nul
 chmod 755 "$tmp" 2>/dev/null
 cp -Rp "$src/." "$tmp/" 2>/dev/null || fail "cannot copy $src"
 diff -rq "$src" "$tmp" >/dev/null 2>&1 || fail "the copy of $src differs from it"
-# notes_dir found no files in dest, so it holds nothing to lose (an empty dir).
+# notes_dir found no files in dest (at most an empty dir): set it aside, and
+# put it back if the copy can't take its place.
+old=""
 if [ -e "$dest" ]; then
-  rm -rf "$dest" 2>/dev/null || fail "cannot replace the empty $dest"
+  old="$tmp.old"
+  mv "$dest" "$old" 2>/dev/null || fail "cannot replace the empty $dest"
 fi
-mv "$tmp" "$dest" 2>/dev/null || fail "cannot move the copy to $dest"
+if ! mv "$tmp" "$dest" 2>/dev/null; then
+  [ -n "$old" ] && mv "$old" "$dest" 2>/dev/null
+  fail "cannot move the copy to $dest"
+fi
+[ -n "$old" ] && rm -rf "$old"
 echo "copied $issue $dest from $src"

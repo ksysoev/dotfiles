@@ -367,14 +367,19 @@ entries() {
   find "$1" -mindepth 1 -maxdepth 1 -name "${2:-*}" -exec basename {} \; | sort | paste -sd ' ' -
 }
 want_files="brief.md log.md merge-fix-1.md plan.md result.1.md result.md"
-# A failed copy (implement-issue not writable) changes nothing in .git.
-chmod 555 "$git_notes"
-out="$("$scripts/keep-notes.sh" 101 j-notes)"
-check "keep failed: exit" 1 "$?"
-check "keep failed: line" "keep-failed 101 cannot write to $(dirname "$git_notes")/implement-issue" "$out"
-chmod 755 "$git_notes"
-check "keep failed: nothing in .git" "" "$(entries "$git_notes" 101)$(entries "$git_notes" '.keep*')"
-check "keep failed: source kept" "$want_files" "$(entries "$d")"
+# A failed copy (implement-issue not writable) changes nothing in .git. Root
+# writes to a read-only dir anyway: skipped there.
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 555 "$git_notes"
+  out="$("$scripts/keep-notes.sh" 101 j-notes)"
+  check "keep failed: exit" 1 "$?"
+  check "keep failed: line" "keep-failed 101 cannot write to $(dirname "$git_notes")/implement-issue" "$out"
+  chmod 755 "$git_notes"
+  check "keep failed: nothing in .git" "" "$(entries "$git_notes" 101)$(entries "$git_notes" '.keep*')"
+  check "keep failed: source kept" "$want_files" "$(entries "$d")"
+else
+  echo "skip keep failed: running as root"
+fi
 out="$("$scripts/keep-notes.sh" 101 j-notes)"
 check "keep: exit" 0 "$?"
 check "keep: line" "copied 101 $git_notes/101 from $d" "$out"
@@ -392,6 +397,7 @@ check "keep tmp/implement-issue" "copied 102 $git_notes/102 from $jobs/j-ii/tmp/
 check "keep into an empty .git dir" "copied 105 $git_notes/105 from $jobs/j-phase/tmp/notes" \
   "$("$scripts/keep-notes.sh" 105 j-phase)"
 check "keep into an empty .git dir: file" "## Phase 5: review round 1" "$(cat "$git_notes/105/log.md" 2>/dev/null)"
+check "keep into an empty .git dir: no temp dir left" "" "$(entries "$git_notes" '.keep*')"
 # A .git worker is left as it is; a worker with no notes has none to keep.
 before="$(entries "$git_notes/104")"
 check "keep .git worker" "kept 104 $git_notes/104" "$("$scripts/keep-notes.sh" 104 j-git)"
