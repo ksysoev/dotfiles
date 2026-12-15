@@ -17,8 +17,9 @@
 # Phase comes from the worker's notes directory, the first of
 # <git-common-dir>/implement-issue/<n>/, <jobs>/<session>/tmp/implement-issue/
 # <n>/ and <jobs>/<session>/tmp/notes/ that has files (notes_dir in
-# lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs): the first line of result.md, else the last log.md entry that names a phase,
-# else which of plan.md / brief.md exist, else the agent state.
+# lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs): the first
+# line of result.md, else the last log.md entry that names a phase, else
+# which of plan.md / brief.md exist, else the agent state.
 # Last activity is the mtime of the session transcript, else of the newest
 # file in the notes dir. PR / CI is the newest PR that closes the issue,
 # then its merge state from <state-dir>/prs.tsv (written by merge.sh):

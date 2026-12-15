@@ -299,6 +299,7 @@ notes_cases="101 j-notes $jobs/j-notes/tmp/notes
 while read -r n id want; do
   check "notes.sh $n $id" "$want" "$("$scripts/notes.sh" "$n" "$id")"
 done <<<"$notes_cases"
+check "notes.sh without a session" "$git_notes/101" "$("$scripts/notes.sh" 101)"
 
 state="$tmp/state-notes"
 mkdir -p "$state"
