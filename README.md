@@ -289,6 +289,22 @@ loading one.
   through `skill://` entries in its `resources`.
 - If `COPILOT_HOME` is set, Copilot CLI stops reading `~/.agents/skills`.
 
+#### Codex: make the notes dir writable
+
+The shared skills keep their notes in the repo's git common dir
+(`<git-common-dir>/<skill>/`, e.g. `.git/plan-feature/`). Codex's default
+workspace-write sandbox keeps `.git` read-only, also when a linked worktree's `.git` file
+points to it, so a skill that can't create its notes dir there stops before doing any
+work. Add that dir to the writable roots in `~/.codex/config.toml`, once per repo:
+
+```toml
+[sandbox_workspace_write]
+# git rev-parse --path-format=absolute --git-common-dir
+writable_roots = ["/Users/me/Documents/Dev/dotfiles/.git"]
+```
+
+Or approve the write when Codex asks for it, each session.
+
 To add a skill:
 1. Add its folder under `skills/`, with a `SKILL.md`.
 2. Link it under `[dotfiles]` in `config.home.toml` (or `config.work.toml`, or `config.toml`

@@ -66,6 +66,12 @@ never committed): `decisions.md` for the settled decisions, then `issues/NN-<slu
 for the drafts. They survive context compaction and let you publish with
 `--body-file`.
 
+Create `NOTES` (`mkdir -p <absolute notes path>`) before any other step. If that is
+refused, stop there and tell the user, in one message, that the notes can't be kept
+because `.git` isn't writable in this session, and, in Codex, to see the dotfiles
+README's Codex note ("Codex: make the notes dir writable", in its Skills section).
+Never write the notes anywhere else.
+
 ## Phase 1: Understand the requirements and the code
 
 1. Confirm the target repo: `gh repo view --json nameWithOwner,hasIssuesEnabled`. If it

@@ -63,6 +63,12 @@ plan-feature), and the drafts in `issues/NN-<slug>.md` and
 `milestones/<slug>.md`. They survive context compaction and let you publish with
 `--body-file`.
 
+Create `NOTES` (`mkdir -p <absolute notes path>`) before any other step. If that is
+refused, stop there and tell the user, in one message, that the notes can't be kept
+because `.git` isn't writable in this session, and, in Codex, to see the dotfiles
+README's Codex note ("Codex: make the notes dir writable", in its Skills section).
+Never write the notes anywhere else.
+
 ## Phase 1: Scope
 
 1. **Arguments.** An optional path or package, and `--focus` with a comma list of
