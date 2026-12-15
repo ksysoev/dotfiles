@@ -66,6 +66,14 @@ never committed): `decisions.md` for the settled decisions, then `issues/NN-<slu
 for the drafts. They survive context compaction and let you publish with
 `--body-file`.
 
+Create the notes' parent dir, `<git-common-dir>/plan-feature` (`mkdir -p <absolute
+path>`), before any other step, and `NOTES` itself once the slug is chosen. If that
+fails (the sandbox refuses it, or the user declines the write), stop there and tell
+the user, in one message, that the notes can't be kept in this session and why. In
+Codex, whose sandbox keeps `.git` read-only, point them to the dotfiles README's Codex
+note ("Codex: make the notes dir writable", at the end of its Skills section). Never
+write the notes anywhere else.
+
 ## Phase 1: Understand the requirements and the code
 
 1. Confirm the target repo: `gh repo view --json nameWithOwner,hasIssuesEnabled`. If it

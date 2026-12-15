@@ -315,6 +315,25 @@ Frontmatter rules, so every agent loads the skill:
 - Claude Code only keys (`allowed-tools`, `argument-hint`, `arguments`,
   `disable-model-invocation`) can stay: the other agents tolerate them.
 
+#### Codex: make the notes dir writable
+
+The shared skills keep their notes in the repo's git common dir
+(`<git-common-dir>/<skill>/`, e.g. `.git/plan-feature/`). Codex's default
+workspace-write sandbox keeps `.git` read-only, also when a linked worktree's `.git` file
+points to it, so a skill that can't create its notes dir there stops before doing any
+work. Add each repo's git common dir (`git rev-parse --path-format=absolute
+--git-common-dir`) to the one `writable_roots` list in `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+writable_roots = [
+  "/Users/me/Documents/Dev/dotfiles/.git",
+  "/Users/me/Documents/Dev/other-repo/.git",
+]
+```
+
+Or approve the write when Codex asks for it, each session.
+
 ### macOS settings
 
 To find a value to add, change it in System Settings, then compare
