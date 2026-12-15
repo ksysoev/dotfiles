@@ -2,9 +2,12 @@
 # test/run.sh
 #
 # Fixture test of the block rules in lib/agent.sh and of the three scripts
-# that use them (watch.sh, pending.sh, status.sh). Runs them against a fake
-# `claude` (agents from fixtures/agents.json, or a failing call) and a failing
-# `gh`, with the transcripts in fixtures/, from a throwaway git repo (not the
+# that use them (watch.sh, pending.sh, status.sh), and of where lib/notes.sh
+# finds a worker's notes (.git or its job dir) in watch.sh, status.sh,
+# notes.sh and merge.sh. Runs them against a fake `claude` (agents from
+# fixtures/agents.json, or a failing call) and a failing `gh` (which answers
+# gate.sh's calls when FAKE_GH_PR is set), with the transcripts in fixtures/
+# and the jobs dir under CLAUDE_CONFIG_DIR, from a throwaway git repo (not the
 # scripts' own directory). Prints ok/FAIL per check and exits 1 on any FAIL.
 set -uo pipefail
 
@@ -34,7 +37,19 @@ case "${1:-}" in
   *) exit 1 ;;
 esac
 EOF
-printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/bin/gh"
+# gh fails, except for gate.sh's calls when FAKE_GH_PR names a PR's JSON.
+cat >"$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+[ -n "${FAKE_GH_PR:-}" ] || exit 1
+case "${1:-} ${2:-}" in
+  "pr view") cat "$FAKE_GH_PR" ;;
+  "pr checks")
+    echo "no checks reported on the 'b' branch" >&2
+    exit 1
+    ;;
+  *) exit 1 ;;
+esac
+EOF
 chmod +x "$tmp/bin/claude" "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 export FAKE_AGENTS="$fixtures/agents.json"
@@ -246,6 +261,101 @@ out="$(FAKE_AGENTS_FAIL=1 "$scripts/status.sh" "$state" o/r "")"
 while read -r id _; do
   check "status failing claude $id" "?" "$(blocked_on "$out" "$id")"
 done <<<"$cases"
+
+# --- notes location (lib/notes.sh), in watch.sh, status.sh, notes.sh, merge.sh
+jobs="$CLAUDE_CONFIG_DIR/jobs"
+git_notes="$(cd "$tmp/repo/.git" && pwd -P)/implement-issue"
+# put <file> <first line>: writes a notes file.
+put() {
+  mkdir -p "$(dirname "$1")"
+  echo "$2" >"$1"
+}
+put "$jobs/j-notes/tmp/notes/result.md" "status: pr-open https://github.com/o/r/pull/1 ci=green"
+put "$jobs/j-ii/tmp/implement-issue/102/result.md" "status: pr-open https://github.com/o/r/pull/2 ci=green"
+put "$git_notes/103/result.md" "status: pr-open https://github.com/o/r/pull/3 ci=green"
+put "$jobs/j-both/tmp/notes/result.md" "status: failed the wrong notes"
+put "$git_notes/104/result.md" "status: pr-open https://github.com/o/r/pull/4 ci=green"
+mkdir -p "$git_notes/105" # exists but empty: the job dir wins
+put "$jobs/j-phase/tmp/notes/log.md" "## Phase 5: review round 1"
+put "$jobs/j-plan/tmp/implement-issue/106/plan.md" "# Plan"
+cat >"$tmp/agents-notes.json" <<'EOF'
+[
+  {"id": "j-notes", "state": "working", "sessionId": "s-working"},
+  {"id": "j-ii", "state": "working", "sessionId": "s-working"},
+  {"id": "j-both", "state": "working", "sessionId": "s-working"},
+  {"id": "j-git", "state": "working", "sessionId": "s-working"},
+  {"id": "j-phase", "state": "working", "sessionId": "s-working"},
+  {"id": "j-plan", "state": "working", "sessionId": "s-working"}
+]
+EOF
+notes_cases="101 j-notes $jobs/j-notes/tmp/notes
+102 j-ii $jobs/j-ii/tmp/implement-issue/102
+103 j-both $git_notes/103
+104 j-git $git_notes/104
+105 j-phase $jobs/j-phase/tmp/notes
+106 j-plan $jobs/j-plan/tmp/implement-issue/106
+107 j-none $git_notes/107
+108 - $git_notes/108"
+while read -r n id want; do
+  check "notes.sh $n $id" "$want" "$("$scripts/notes.sh" "$n" "$id")"
+done <<<"$notes_cases"
+
+state="$tmp/state-notes"
+mkdir -p "$state"
+: >"$state/sessions.tsv"
+head -n 6 <<<"$notes_cases" | while read -r n id _; do
+  printf '%s\t%s\tworking\t-\n' "$n" "$id" >>"$state/sessions.tsv"
+done
+notes_watch() { FAKE_AGENTS="$tmp/agents-notes.json" run_watch; }
+out="$(notes_watch)"
+check "watch notes: tmp/notes" "finished 101 j-notes status: pr-open https://github.com/o/r/pull/1 ci=green" \
+  "$(grep '^finished 101 ' <<<"$out")"
+check "watch notes: tmp/implement-issue" "finished 102 j-ii status: pr-open https://github.com/o/r/pull/2 ci=green" \
+  "$(grep '^finished 102 ' <<<"$out")"
+check "watch notes: .git wins" "finished 103 j-both status: pr-open https://github.com/o/r/pull/3 ci=green" \
+  "$(grep '^finished 103 ' <<<"$out")"
+check "watch notes: .git" "finished 104 j-git status: pr-open https://github.com/o/r/pull/4 ci=green" \
+  "$(grep '^finished 104 ' <<<"$out")"
+check "watch notes: no other events" "" "$(grep -vE '^finished 10[1-4] ' <<<"$out")"
+
+# phase <table> <id>: the Phase cell of the worker's row.
+phase() {
+  awk -F' [|] ' -v id="$2" '$3 == id {print $4}' <<<"$1"
+}
+out="$(FAKE_AGENTS="$tmp/agents-notes.json" "$scripts/status.sh" "$state" o/r "")"
+check "status notes: result in tmp/notes" "PR open" "$(phase "$out" j-notes)"
+check "status notes: .git wins" "PR open" "$(phase "$out" j-both)"
+check "status notes: log in tmp/notes" "reviewing (round 1)" "$(phase "$out" j-phase)"
+check "status notes: plan in tmp/implement-issue" "implementing" "$(phase "$out" j-plan)"
+check "status notes: last activity" 1 "$(awk -F' [|] ' '$3 == "j-phase" {print $5}' <<<"$out" | grep -c 'ago')"
+
+# merge.sh sends a job-dir worker back to fix a conflict: the details and the
+# moved result.md are in its job dir, the watcher sees it working, and a new
+# result.md there is finished again.
+cat >"$tmp/pr-conflict.json" <<'EOF'
+{"number": 1, "state": "OPEN", "isDraft": false, "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY",
+ "reviewDecision": "", "headRefOid": "abc", "headRefName": "b", "baseRefName": "main",
+ "statusCheckRollup": [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+ "reviews": [], "commits": [{"oid": "abc", "committedDate": "2026-12-10T10:00:00Z"}],
+ "updatedAt": "2026-12-10T10:00:00Z"}
+EOF
+d="$jobs/j-notes/tmp/notes"
+out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 101 j-notes 1 2>/dev/null)"
+check "merge notes: fix line" "fix 101 1 conflict 1/2 $d/merge-fix-1.md" "$out"
+check "merge notes: details" 1 "$(grep -c 'conflicts with main' "$d/merge-fix-1.md" 2>/dev/null)"
+check "merge notes: result moved" "no result.md, result.1.md" \
+  "$([ -e "$d/result.md" ] && echo "result.md" || echo "no result.md"), $([ -s "$d/result.1.md" ] && echo result.1.md)"
+check "merge notes: nothing in .git" "" "$(ls "$git_notes/101" 2>/dev/null)"
+out="$(notes_watch)"
+check "watch notes after fix: no event" "" "$(grep ' 101 ' <<<"$out")"
+check "watch notes after fix: working" "working" "$(awk -F'\t' '$1 == 101 {print $3}' "$state/sessions.tsv")"
+put "$d/result.md" "status: pr-open https://github.com/o/r/pull/1 ci=green"
+check "watch notes after fix: finished again" "finished 101 j-notes status: pr-open https://github.com/o/r/pull/1 ci=green" \
+  "$(notes_watch | grep ' 101 ')"
+# A .git worker as today.
+out="$(FAKE_GH_PR="$tmp/pr-conflict.json" "$scripts/merge.sh" "$state" o/r "" 104 j-git 4 2>/dev/null)"
+check "merge .git notes: fix line" "fix 104 4 conflict 1/2 $git_notes/104/merge-fix-1.md" "$out"
+check "merge .git notes: result moved" "no result.md" "$([ -e "$git_notes/104/result.md" ] && echo result.md || echo no result.md)"
 
 if [ "$failed" -ne 0 ]; then
   echo "FAILED"

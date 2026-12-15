@@ -56,9 +56,13 @@
 # the call exited 0, else its stderr's last line, or "exit <code>" if empty.
 # AGENTS_FAIL_SEC (default AGENTS_FAIL_MIN * 60) sets the threshold in seconds.
 #
-# A session's result is <git-common-dir>/implement-issue/<issue>/result.md,
-# which implement-issue writes as its very last step. A session can look idle
-# while it waits on a background job (CI), so idle alone is not "finished".
+# A session's result is result.md in its notes directory, which
+# implement-issue writes as its very last step: the first of
+# <git-common-dir>/implement-issue/<issue>/, <jobs>/<session>/tmp/
+# implement-issue/<issue>/ and <jobs>/<session>/tmp/notes/ that has files
+# (notes_dir in lib/notes.sh; <jobs> is ${CLAUDE_CONFIG_DIR:-~/.claude}/jobs).
+# A session can look idle while it waits on a background job (CI), so idle
+# alone is not "finished".
 #
 # The gate verdict counts as new when its first word changes (its first two
 # for pending: pending ci, review, mergeable or blocked). A row recorded as
@@ -112,7 +116,8 @@ TICK_SEC="${TICK_SEC:-$((update_every * 60))}"
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=SCRIPTDIR/lib/agent.sh
 . "$here/lib/agent.sh"
-common="$(git rev-parse --path-format=absolute --git-common-dir)"
+# shellcheck source=SCRIPTDIR/lib/notes.sh
+. "$here/lib/notes.sh"
 sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 answers="$state/answers.tsv"
@@ -175,7 +180,7 @@ while true; do
 
   while IFS=$'\t' read -r issue id reported since; do
     [ -z "${issue:-}" ] && continue
-    result="$common/implement-issue/$issue/result.md"
+    result="$(notes_dir "$issue" "$id")/result.md"
     new="$reported"
 
     # Sent back to fix its PR: result.md was renamed, it is working again.
