@@ -31,7 +31,9 @@ worker_note="You are a worker in a /work-backlog run. A coordinator session watc
 When you need input from the user, don't use the AskUserQuestion tool: write the question as your final message, \
 starting with the line QUESTION: (then what you need decided, the options, your recommendation first), and end your turn. \
 The answer arrives as a cross-session message from the coordinator; take it as the user's answer and continue. \
-Permission prompts are handled by the user as usual."
+Permission prompts are handled by the user as usual. \
+Keep your /implement-issue notes (NOTES) in \$CLAUDE_JOB_DIR/tmp/implement-issue/${issue}, \
+written as its absolute path: the coordinator reads brief.md, plan.md, log.md and result.md there."
 
 top="$(git rev-parse --show-toplevel)"
 cd "$top"

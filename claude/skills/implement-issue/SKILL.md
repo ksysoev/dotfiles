@@ -96,9 +96,26 @@ Read that file the first time you delegate. This skill's files are in
 
 Rules for delegating:
 - **Pass notes through files, not through long prompts.** Keep the shared state in a
-  notes directory outside the work tree:
-  `NOTES="$(git rev-parse --git-common-dir)/implement-issue/<issue-number>"`. It is
-  inside `.git`, so it is never committed. Hand subagents the paths, not the content.
+  notes directory outside the work tree, `NOTES`. Where it is depends on the session:
+  - **Background worktree session with a job dir** (e.g. one started by
+    `claude --bg --worktree`, as `/work-backlog` does): `$CLAUDE_JOB_DIR` is set and
+    you are in a linked worktree. `NOTES` is
+    `$CLAUDE_JOB_DIR/tmp/implement-issue/<issue-number>`. Worktree isolation refuses
+    writes to the main checkout, its `.git` included, so the notes can't go there.
+    `/work-backlog` looks for them in this place.
+  - **Otherwise** (the main checkout, or no `$CLAUDE_JOB_DIR`): `NOTES` is
+    `<git-common-dir>/implement-issue/<issue-number>`. It is inside `.git`, so it is
+    never committed.
+
+  To tell them apart, run plain, separate commands: `echo "$CLAUDE_JOB_DIR"` (empty
+  means no job dir; if it is empty but the system prompt names a job dir, use that
+  absolute path), `git rev-parse --path-format=absolute --git-dir` and
+  `git rev-parse --path-format=absolute --git-common-dir` (they differ in a linked
+  worktree). Then write the resulting absolute path into every command and tool call
+  that uses `NOTES`. Isolation refuses `$(git rev-parse …)` inside a compound command
+  and `cd <notes> && cat > file <<EOF`: create the directory with a plain `mkdir -p`
+  and write the notes files with the Write and Edit tools. Hand subagents the
+  absolute paths, not the content.
   - `brief.md`: issue link, goal, acceptance criteria, out of scope, assumptions, and
     the repo's exact build/test/lint/run commands, each with its time limit (see
     "Time limits on blocking commands").
@@ -137,7 +154,8 @@ Rules for delegating:
    out. Run `git fetch origin <default-branch>` instead, and in Phase 4 create the
    feature branch from `origin/<default-branch>`.
 3. If the issue lives in a different repo than the current directory, **Ask**.
-4. Create the notes directory (`mkdir -p "$NOTES"`).
+4. Work out `NOTES` (see "Pass notes through files") and create it:
+   `mkdir -p <absolute notes path>`.
 
 ## Phase 2: Understand the requirements
 
@@ -349,5 +367,5 @@ A run that stops or fails before Phase 7 files nothing: list the entries of
 Write it only once you are done. Don't write it while the background CI wait is
 still running. `ci=pending` is only for a wait that ran out of its limit (Phase 8).
 
-The notes directory can stay. It is local, inside `.git`, and useful if the PR
+The notes directory can stay. It is local, never committed, and useful if the PR
 needs more work later.
