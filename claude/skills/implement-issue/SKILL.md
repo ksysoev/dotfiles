@@ -105,7 +105,13 @@ Rules for delegating:
     `/work-backlog` looks for them in this place.
   - **Otherwise** (the main checkout, or no `$CLAUDE_JOB_DIR`): `NOTES` is
     `<git-common-dir>/implement-issue/<issue-number>`. It is inside `.git`, so it is
-    never committed.
+    never committed. This is the only place for a session without a job dir. If
+    creating this directory or writing a notes file in it is refused (e.g. an
+    isolated `claude --worktree` session without `--bg`), stop before any other work
+    and tell the user, in one message, that notes can't be kept in this session and
+    to run `/implement-issue` from the main checkout, or as a background worktree
+    session (`claude --bg --worktree`), which has a job dir. Never write the notes
+    anywhere else.
 
   To tell them apart, run plain, separate commands: `echo "$CLAUDE_JOB_DIR"` (empty
   means no job dir; if it is empty but the system prompt names a job dir, use that
@@ -155,7 +161,9 @@ Rules for delegating:
    feature branch from `origin/<default-branch>`.
 3. If the issue lives in a different repo than the current directory, **Ask**.
 4. Work out `NOTES` (see "Pass notes through files") and create it:
-   `mkdir -p <absolute notes path>`.
+   `mkdir -p <absolute notes path>`. If that is refused, stop here, before any code
+   is touched, as that rule says: tell the user to run from the main checkout or
+   with `claude --bg --worktree`, and don't choose another directory.
 
 ## Phase 2: Understand the requirements
 
