@@ -3,6 +3,7 @@ name: work-backlog
 description: Work through a repo's GitHub issue backlog, or one milestone of it, in a loop. Each issue runs /implement-issue in its own new background Claude Code session and git worktree, one at a time or several in parallel, in dependency order. The coordinator triages `needs-triage` issues (worker follow-ups and filed ones) with a read-only subagent, merges each PR once it passes the merge gate (checks green, no conflicts, not a draft, no changes requested) and sends failures back to the worker, so blocked issues start when their blockers merge. Use when the user asks to work, burn down or implement a backlog, a milestone, or "all open issues".
 argument-hint: "[owner/repo] [--milestone <title>] [--parallel <n>] [--rounds <n>] [--update-every <min>] [--idle-exit <min>] [--permission-mode <mode>] [--no-merge]"
 disable-model-invocation: true
+compatibility: Requires Claude Code. It drives the claude CLI and Claude Code background sessions (claude agents, claude logs, claude rm).
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(gh issue view *) Bash(gh issue list *) Bash(gh pr list *) Bash(gh pr view *) Bash(gh pr checks *) Bash(gh run view *) Bash(gh repo view *) Bash(gh api repos/*/milestones*) Bash(claude agents *) Bash(claude logs *) Bash(claude rm *) Bash(git rev-parse *) Bash(git remote *) Bash(git worktree list *) Bash(git status *) Agent Read SendMessage ListAgents AskUserQuestion PushNotification
 ---
 

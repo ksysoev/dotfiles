@@ -11,7 +11,7 @@ the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
 | `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude; wsget *(home)*), pinned per machine in the gitignored `mise.lock` (`mise.home.lock` for the home ones) |
 | `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed), including the 0xProto Nerd Font; hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
-| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the Claude Code skills and the `~/.ssh/config` block *(home)* |
+| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the [skills](#skills) for every coding agent (`~/.agents/skills` and `~/.claude/skills`) and the `~/.ssh/config` block *(home)* |
 | `[vars]`, `[bootstrap.files]` | The [git identity](#git) *(work)*: asked for once, rendered into `~/.config/git-profile/` |
 | `[bootstrap.mise_shell_activate]` | mise shims in `~/.zprofile` for login shells and GUI apps |
 | `[bootstrap.macos.launchd.agents]` | Loads SSH keys from the macOS Keychain into the agent at login |
@@ -45,7 +45,7 @@ reuses the saved profile.
 
 If a real file is already where a symlink should go (for example a `~/.zshrc` an
 installer created), the hook moves it to `<name>.bak.<timestamp>` before linking.
-Nothing is deleted.
+Nothing is deleted. A symlink that points somewhere else is simply replaced.
 
 ## Profiles
 
@@ -73,7 +73,7 @@ To add something only one profile gets, put it in that profile's file, in the sa
 
 | Profile | What only it gets |
 |---|---|
-| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI; the Claude Code skills; the SSH key sync hook and the `~/.ssh/config` block |
+| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI; the [skills](#skills) from `skills/`, linked into `~/.agents/skills` and `~/.claude/skills`; the SSH key sync hook and the `~/.ssh/config` block |
 | `work` | The work git identity, from values asked for on the first bootstrap |
 
 To switch a machine to the other profile, first remove what the old profile's files created,
@@ -241,12 +241,29 @@ the Tokyo Night Moon palette LazyVim uses by default. Pick another in `/theme`.
 The folder isn't named `.claude/`, because Claude Code would also load that as this repo's
 own project settings. Sessions, history, caches and plugins stay local in `~/.claude`.
 
-Personal skills live in [`claude/skills/`](claude/skills/). Each one is linked into
-`~/.claude/skills/` on its own, because Claude Code reserves `~/.claude/skills/synced/`.
-The skills below work on GitHub issues and PRs, so only the home profile links them
-(`[dotfiles]` in `config.home.toml`); settings, `CLAUDE.md` and themes are shared.
-To add a skill, add its folder here and a matching line under `[dotfiles]` in
-`config.home.toml`, `config.work.toml`, or `config.toml` for every machine.
+The personal skills are in [`skills/`](#skills), not in this folder.
+
+If Claude Code ever replaces a symlink with a regular file when it saves settings,
+`mise bootstrap status --missing` reports it. Copy the file back into `claude/` and run
+`mise bootstrap --only dotfiles`.
+
+### Skills
+
+Personal skills live in [`skills/`](skills/), one folder per skill. They work on GitHub
+issues and PRs, so only the home profile links them (`[dotfiles]` in `config.home.toml`).
+Each skill is linked on its own, never the whole folder: Claude Code reserves
+`~/.claude/skills/synced/` for claude.ai, and other tools may add their own skills to
+`~/.agents/skills/`.
+
+| Directory | Read by | Linked skills |
+|---|---|---|
+| `~/.agents/skills/<name>` | Codex, opencode, Kiro CLI (3.7.1+), Copilot CLI (1.0.11+) | The four shared ones: `implement-issue`, `plan-feature`, `plan-refactor`, `review-issues` |
+| `~/.claude/skills/<name>` | Claude Code, and opencode too | All five: the shared ones and `work-backlog` |
+
+Both links of a shared skill point to the same folder in `skills/`. opencode reads both
+directories, so it finds each shared skill twice, through two links to the same folder.
+`work-backlog` is Claude Code only: it starts and manages background Claude Code sessions
+(`claude agents`, `claude logs`, `claude rm`), and its frontmatter `compatibility` says so.
 
 | Skill | Use |
 |---|---|
@@ -256,9 +273,39 @@ To add a skill, add its folder here and a matching line under `[dotfiles]` in
 | `/implement-issue <issue> [rounds]` | GitHub issue → plan → branch → review/fix rounds → manual check → PR → green CI |
 | `/work-backlog [repo] [--milestone <m>] [--parallel <n>]` | Loops over the open backlog (or a milestone) in dependency order: one `/implement-issue` per issue in its own background session and worktree, waiting for merges to unblock the next wave |
 
-If Claude Code ever replaces a symlink with a regular file when it saves settings,
-`mise bootstrap status --missing` reports it. Copy the file back into `claude/` and run
-`mise bootstrap --only dotfiles`.
+Every skill sets `disable-model-invocation: true`, so it runs only when asked for by name.
+Claude Code, opencode and Copilot honor that key; Codex ignores it, so each shared skill also
+has an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`. Kiro CLI (3.10)
+ignores it too and may pick a skill for a plain request, but by default it asks before
+loading one.
+
+| Agent | Invoke a skill |
+|---|---|
+| Claude Code, Kiro CLI, Copilot CLI | `/plan-feature` |
+| Codex | `$plan-feature`, or pick it from `/skills` |
+| opencode | `@plan-feature` |
+
+- Kiro CLI auto-loads skills only for its default agent. A custom agent sees them only
+  through `skill://` entries in its `resources`.
+- If `COPILOT_HOME` is set, Copilot CLI stops reading `~/.agents/skills`.
+
+To add a skill:
+1. Add its folder under `skills/`, with a `SKILL.md`.
+2. Link it under `[dotfiles]` in `config.home.toml` (or `config.work.toml`, or `config.toml`
+   for every machine):
+   - shared with every agent: two lines,
+     `"~/.agents/skills/<name>" = { source = "~/Documents/Dev/dotfiles/skills/<name>" }` and
+     the same for `"~/.claude/skills/<name>"`, plus an `agents/openai.yaml` like the others
+     so Codex doesn't start it on its own;
+   - Claude Code only: just the `~/.claude/skills/<name>` line, and a `compatibility` line in
+     the frontmatter saying why.
+3. Run `mise bootstrap --only dotfiles`.
+
+Frontmatter rules, so every agent loads the skill:
+- `name` equals the folder name: lowercase letters, digits and hyphens, at most 64 characters.
+- `description` is at most 1024 characters.
+- Claude Code only keys (`allowed-tools`, `argument-hint`, `arguments`,
+  `disable-model-invocation`) can stay: the other agents tolerate them.
 
 ### macOS settings
 
