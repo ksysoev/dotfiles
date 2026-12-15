@@ -18,11 +18,13 @@
 #     coordinator's checkout). An empty or "-" session id skips the job dirs.
 #     Returns 1 with no output outside a git repo.
 
+# Looked up once, when the library is sourced: callers run notes_dir in a
+# command substitution, where a variable set inside would be lost.
+_notes_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+
 notes_dir() {
   local issue="$1" id="${2:-}" jobs d
-  if [ -z "${_notes_common:-}" ]; then
-    _notes_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
-  fi
+  [ -n "$_notes_common" ] || return 1
   jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"
   local dirs=("$_notes_common/implement-issue/$issue")
   case "$id" in
