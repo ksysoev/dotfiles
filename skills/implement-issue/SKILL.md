@@ -119,9 +119,10 @@ Rules for delegating:
     and tell the user, in one message, that notes can't be kept in this session and
     to run implement-issue from the main checkout, or, in Claude Code, as a
     background worktree session (`claude --bg --worktree`), which has a job dir.
-    In Codex, whose sandbox keeps `.git` read-only, point them to the dotfiles
-    README's Codex note ("Codex: make the notes dir writable", in its Skills
-    section). Never write the notes anywhere else.
+    In Codex, whose sandbox keeps `.git` read-only in the main checkout too, point
+    them instead to the dotfiles README's Codex note ("Codex: make the notes dir
+    writable", at the end of its Skills section). Never write the notes anywhere
+    else.
 
   To tell them apart, run plain, separate commands: `echo "$CLAUDE_JOB_DIR"` (empty
   means no job dir; if it is empty but the system prompt names a job dir, use that
@@ -179,8 +180,8 @@ Rules for delegating:
 4. Work out `NOTES` (see "Pass notes through files") and create it:
    `mkdir -p <absolute notes path>`. If that is refused, stop here, before any code
    is touched, as that rule says: tell the user to run from the main checkout or,
-   in Claude Code, with `claude --bg --worktree`, or, in Codex, to see the README's
-   Codex note, and don't choose another directory.
+   in Claude Code, with `claude --bg --worktree` (in Codex, instead, to see the
+   README's Codex note), and don't choose another directory.
 
 ## Phase 2: Understand the requirements
 

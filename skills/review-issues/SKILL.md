@@ -47,11 +47,12 @@ Keep notes in `NOTES="$(git rev-parse --git-common-dir)/review-issues"` (inside
 (`<n>/body.md`, `<n>/comment.md`, `<n>/issues/NN-<slug>.md` for a split). They
 survive context compaction and let you publish with `--body-file`.
 
-Create `NOTES` (`mkdir -p <absolute notes path>`) before any other step. If that is
-refused, stop there and tell the user, in one message, that the notes can't be kept
-because `.git` isn't writable in this session, and, in Codex, to see the dotfiles
-README's Codex note ("Codex: make the notes dir writable", in its Skills section).
-Never write the notes anywhere else.
+Create `NOTES` (`mkdir -p <absolute notes path>`) before any other step. If that
+fails (the sandbox refuses it, or the user declines the write), stop there and tell
+the user, in one message, that the notes can't be kept in this session and why. In
+Codex, whose sandbox keeps `.git` read-only, point them to the dotfiles README's Codex
+note ("Codex: make the notes dir writable", at the end of its Skills section). Never
+write the notes anywhere else.
 
 ## Phase 1: Find the issues
 
