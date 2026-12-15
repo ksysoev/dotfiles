@@ -18,6 +18,12 @@
 #                                 an earlier attempt's notes were left);
 #                                 don't remove the worker, or its notes are
 #                                 lost
+#   keep-failed <issue> notes split between <dir1> and <dir2>
+#                                 exit 1: both job-dir locations
+#                                 (tmp/implement-issue/<issue>/ and
+#                                 tmp/notes/) have files; nothing is copied
+#                                 and .git is unchanged. Merge them by hand
+#                                 into one and run it again
 #
 # An earlier attempt's notes already in .git (from a worker removed before
 # the issue was launched again) are not deleted: once the copy is checked,
@@ -49,6 +55,18 @@ dest="$_notes_common/implement-issue/$issue"
 has_files() {
   [ -n "$(find "$1" -type f -print -quit 2>/dev/null)" ]
 }
+
+# Notes split between the two job-dir locations: copying only the one
+# notes_dir finds would lose the other at claude rm, so refuse instead and
+# leave both, and .git, as they are.
+split=()
+while IFS= read -r d; do
+  has_files "$d" && split+=("$d")
+done < <(notes_job_dirs "$issue" "$id")
+if [ "${#split[@]}" -eq 2 ]; then
+  echo "keep-failed $issue notes split between ${split[0]} and ${split[1]}"
+  exit 1
+fi
 
 if ! has_files "$src"; then
   echo "none $issue -"
