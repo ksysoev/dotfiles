@@ -35,11 +35,12 @@
 #                                      <file> (merge-fix-<k>.md in the worker's
 #                                      notes directory, where it reads and
 #                                      writes: notes_dir in lib/notes.sh, the
-#                                      first of <git-common-dir>/
+#                                      first of <jobs>/<session>/tmp/
 #                                      implement-issue/<issue>/, <jobs>/
-#                                      <session>/tmp/implement-issue/<issue>/
-#                                      and <jobs>/<session>/tmp/notes/ that
-#                                      has files, else the first), and its
+#                                      <session>/tmp/notes/ and
+#                                      <git-common-dir>/implement-issue/
+#                                      <issue>/ that has files, else the
+#                                      first), and its
 #                                      result.md there was renamed to
 #                                      result.<k>.md so watch.sh sees it
 #                                      working again.
