@@ -7,7 +7,8 @@
 # notes.sh and merge.sh, and of keep-notes.sh copying them into .git before
 # claude rm. Runs them against a fake `claude` (agents from
 # fixtures/agents.json, or a failing call) and a failing `gh` (which answers
-# gate.sh's calls when FAKE_GH_PR is set), with the transcripts in fixtures/
+# gate.sh's calls when FAKE_GH_PR is set, and watch.sh's open PR lookup for
+# done-no-result when FAKE_GH_PRS is set), with the transcripts in fixtures/
 # and the jobs dir under CLAUDE_CONFIG_DIR, from a throwaway git repo (not the
 # scripts' own directory). Prints ok/FAIL per check and exits 1 on any FAIL.
 set -uo pipefail
@@ -38,9 +39,14 @@ case "${1:-}" in
   *) exit 1 ;;
 esac
 EOF
-# gh fails, except for gate.sh's calls when FAKE_GH_PR names a PR's JSON.
+# gh fails, except for gate.sh's calls when FAKE_GH_PR names a PR's JSON and
+# for `gh pr list` when FAKE_GH_PRS names a PR list's JSON.
 cat >"$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "${1:-} ${2:-}" = "pr list" ] && [ -n "${FAKE_GH_PRS:-}" ]; then
+  cat "$FAKE_GH_PRS"
+  exit 0
+fi
 [ -n "${FAKE_GH_PR:-}" ] || exit 1
 case "${1:-} ${2:-}" in
   "pr view") cat "$FAKE_GH_PR" ;;
@@ -404,6 +410,58 @@ check "keep .git worker" "kept 104 $git_notes/104" "$("$scripts/keep-notes.sh" 1
 check "keep .git worker: unchanged" "$before" "$(entries "$git_notes/104")"
 check "keep no notes" "none 107 -" "$("$scripts/keep-notes.sh" 107 j-none)"
 check "keep no notes: nothing created" "" "$(entries "$git_notes" 107)"
+
+# --- done-no-result: a done worker with no result and an open PR.
+cat >"$tmp/agents-done.json" <<'EOF'
+[
+  {"id": "d-pr", "state": "done", "sessionId": "s-plain"},
+  {"id": "d-nopr", "state": "done", "sessionId": "s-plain"},
+  {"id": "d-result", "state": "done", "sessionId": "s-plain"},
+  {"id": "d-ghfail", "state": "done", "sessionId": "s-plain"}
+]
+EOF
+# 201 has two open PRs (the newest, 9, is reported), 202 none.
+cat >"$tmp/prs-open.json" <<'EOF'
+[
+  {"number": 7, "closingIssuesReferences": [{"number": 201}]},
+  {"number": 9, "closingIssuesReferences": [{"number": 5}, {"number": 201}]},
+  {"number": 8, "closingIssuesReferences": [{"number": 203}]},
+  {"number": 10, "closingIssuesReferences": [{"number": 204}]}
+]
+EOF
+put "$jobs/d-result/tmp/implement-issue/203/result.md" "status: pr-open https://github.com/o/r/pull/8 ci=green"
+state="$tmp/state-done"
+mkdir -p "$state"
+printf '201\td-pr\tworking\t-\n202\td-nopr\tworking\t-\n203\td-result\tworking\t-\n' >"$state/sessions.tsv"
+done_watch() { FAKE_AGENTS="$tmp/agents-done.json" FAKE_GH_PRS="$tmp/prs-open.json" run_watch; }
+row_state() { awk -F'\t' -v n="$1" '$1 == n {print $3}' "$state/sessions.tsv"; }
+out="$(done_watch)"
+check "done-no-result: event" "done-no-result 201 d-pr 9" "$(grep ' 201 ' <<<"$out")"
+check "done-no-result: recorded" "done-no-result" "$(row_state 201)"
+check "done-no-result: no PR, no event" "" "$(grep ' 202 ' <<<"$out")"
+check "done-no-result: result in job dir is finished" \
+  "finished 203 d-result status: pr-open https://github.com/o/r/pull/8 ci=green" "$(grep ' 203 ' <<<"$out")"
+check "done-no-result: no other events" "" "$(grep -vE '^(done-no-result 201|finished 203) ' <<<"$out")"
+out="$(STALL_MIN=0 PR_EVERY_SEC=0 done_watch)"
+check "done-no-result: once per spell, no stalled" "" "$(grep ' 201 ' <<<"$out")"
+check "done-no-result: no PR, stalled" "stalled 202 d-nopr" "$(grep ' 202 ' <<<"$out")"
+check "done-no-result: kept" "done-no-result" "$(row_state 201)"
+# Busy again, then idle again: a new spell fires again.
+sed 's/"d-pr", "state": "done"/"d-pr", "state": "working"/' "$tmp/agents-done.json" >"$tmp/agents-busy.json"
+FAKE_AGENTS="$tmp/agents-busy.json" FAKE_GH_PRS="$tmp/prs-open.json" run_watch >/dev/null
+check "done-no-result: busy again" "working" "$(row_state 201)"
+check "done-no-result: new spell" "done-no-result 201 d-pr 9" "$(PR_EVERY_SEC=0 done_watch | grep ' 201 ')"
+# A failing gh: no event, no row changed; the lookup still counts, so the
+# next one waits PR_EVERY_SEC.
+state="$tmp/state-done-ghfail"
+mkdir -p "$state"
+printf '204\td-ghfail\tworking\t%s\n' "$(date +%s)" >"$state/sessions.tsv"
+before="$(cat "$state/sessions.tsv")"
+out="$(FAKE_AGENTS="$tmp/agents-done.json" run_watch)"
+check "done-no-result failing gh: no event" "tick" "$out"
+check "done-no-result failing gh: sessions.tsv kept" "$before" "$(cat "$state/sessions.tsv")"
+check "done-no-result: lookup waits PR_EVERY_SEC" "tick" "$(done_watch)"
+check "done-no-result: lookup due again" "done-no-result 204 d-ghfail 10" "$(PR_EVERY_SEC=0 done_watch)"
 
 if [ "$failed" -ne 0 ]; then
   echo "FAILED"
