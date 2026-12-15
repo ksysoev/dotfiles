@@ -16,6 +16,11 @@
 #                                      in answers.tsv for this block
 #   ended <issue> <session> <state>    the session failed or was stopped, no result
 #   stalled <issue> <session>          idle for STALL_MIN minutes without a result
+#   done-no-result <issue> <session> <pr>
+#                                      idle (done) without a result while an
+#                                      open PR closes the issue; at once, once
+#                                      per idle spell, and that spell then gets
+#                                      no stalled
 #   ready <issue> [<issue>...]         issues that can start, when a slot is free
 #                                      (checked every READY_EVERY_SEC, default 300)
 #   new <issue> <status> <detail>      an issue appeared in scope
@@ -64,6 +69,15 @@
 # A session can look idle while it waits on a background job (CI), so idle
 # alone is not "finished".
 #
+# done-no-result: the PR is the newest open PR whose closing issues include
+# the issue (as status.sh finds it), from one `gh pr list` per poll, made only
+# when a done worker with no result is due for a lookup. A worker is due at
+# most every PR_EVERY_SEC (default 60): its last lookup is kept in
+# <state-dir>/pr-lookups.tsv ("<session>\t<epoch>"), failed ones included, so
+# it outlives each watcher. When gh fails, that poll has no event and the row
+# is left as it is (stalled comes as usual). A worker that gets busy again
+# and goes idle again starts a new spell, which can print it again.
+#
 # The gate verdict counts as new when its first word changes (its first two
 # for pending: pending ci, review, mergeable or blocked). A row recorded as
 # merge-failed or unknown whose gate now passes is retried on a timer, not on
@@ -106,6 +120,7 @@ fi
 POLL_SEC="${POLL_SEC:-30}"
 READY_EVERY_SEC="${READY_EVERY_SEC:-300}"
 GATE_EVERY_SEC="${GATE_EVERY_SEC:-60}"
+PR_EVERY_SEC="${PR_EVERY_SEC:-60}"
 RETRY_SEC="${RETRY_SEC:-600}"
 STALL_MIN="${STALL_MIN:-20}"
 ANSWER_WAIT_MIN="${ANSWER_WAIT_MIN:-10}"
@@ -122,6 +137,7 @@ sessions="$state/sessions.tsv"
 handled="$state/handled.txt"
 answers="$state/answers.tsv"
 prs="$state/prs.tsv"
+lookups="$state/pr-lookups.tsv"
 streak="$state/agents-unreadable"
 touch "$sessions" "$handled"
 agents_err="$(mktemp)"
@@ -153,6 +169,39 @@ agents_error() {
   echo "${line:-exit $1}"
 }
 
+# lookup_due <session>: whether the worker's PR may be looked up now, i.e.
+# its last lookup in pr-lookups.tsv is PR_EVERY_SEC old or more. If so,
+# records this one.
+lookup_due() {
+  local last
+  last="$(awk -F'\t' -v id="$1" '$1 == id {print $2; exit}' "$lookups" 2>/dev/null)"
+  case "$last" in '' | *[!0-9]*) last=0 ;; esac
+  [ $((now - last)) -ge "$PR_EVERY_SEC" ] || return 1
+  {
+    awk -F'\t' -v id="$1" '$1 != id' "$lookups" 2>/dev/null
+    printf '%s\t%s\n' "$1" "$now"
+  } >"$lookups.tmp" && mv "$lookups.tmp" "$lookups"
+}
+
+# load_open_prs: lists the open PRs into open_prs, once per poll (empty when
+# gh fails). Not run in a command substitution, so the list is kept.
+load_open_prs() {
+  [ "$open_prs_loaded" -eq 1 ] && return
+  open_prs_loaded=1
+  open_prs="$(gh pr list -R "$repo" --state open --limit 200 \
+    --json number,closingIssuesReferences 2>/dev/null)"
+  jq -e 'type == "array"' <<<"$open_prs" >/dev/null 2>&1 || open_prs=""
+}
+
+# open_pr <issue>: the number of the newest open PR that closes the issue, or
+# nothing. Status 1 when the list could not be read.
+open_pr() {
+  [ -n "$open_prs" ] || return 1
+  jq -r --argjson n "$1" '
+    [.[] | select(any(.closingIssuesReferences[]?; .number == $n))]
+    | max_by(.number) | .number // empty' <<<"$open_prs"
+}
+
 # gate_class <verdict>: the part of a verdict that makes it a change.
 gate_class() {
   local first second
@@ -176,6 +225,8 @@ while true; do
   active=0
   agents_read=0
   agents_failed=0
+  open_prs_loaded=0
+  open_prs=""
   jq -e 'type == "array"' <<<"$agents" >/dev/null 2>&1 && agents_read=1
 
   while IFS=$'\t' read -r issue id reported since; do
@@ -262,10 +313,29 @@ while true; do
             needs-input* | still-blocked*) new="working" since="$now" ;;
           esac
           [ "$since" = "-" ] && since="$now"
-          if [ $((now - since)) -ge $((STALL_MIN * 60)) ] && [ "$reported" != "stalled" ]; then
-            events+=("stalled $issue $id")
-            new="stalled"
-          fi
+          # Done with an open PR but no result: at once, once per idle spell.
+          case "$new" in
+            stalled | done-no-result) ;;
+            *)
+              if lookup_due "$id"; then
+                load_open_prs
+                pr="$(open_pr "$issue")"
+                if [ -n "$pr" ]; then
+                  events+=("done-no-result $issue $id $pr")
+                  new="done-no-result"
+                fi
+              fi
+              ;;
+          esac
+          case "$new" in
+            stalled | done-no-result) ;;
+            *)
+              if [ $((now - since)) -ge $((STALL_MIN * 60)) ]; then
+                events+=("stalled $issue $id")
+                new="stalled"
+              fi
+              ;;
+          esac
           ;;
         *)
           new="working" since="-"
