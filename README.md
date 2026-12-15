@@ -277,7 +277,15 @@ Every skill sets `disable-model-invocation: true`, so it runs only when asked fo
 Claude Code, opencode and Copilot honor that key; Codex ignores it, so each shared skill also
 has an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`. Kiro CLI (3.10)
 ignores it too and may pick a skill for a plain request, but by default it asks before
-loading one.
+loading one ("Load skill: plan-feature requires approval"). Approve the prompt only when you
+asked for that skill.
+
+Kiro can't be made manual-only, so the dotfiles ship no Kiro permission rule. In Kiro V3,
+`/plan-feature` isn't a separate path: the model loads the skill with the same tool call
+(capability `skill`, matched by skill name) as an implicit load. A `skill` deny rule in
+`~/.kiro/settings/permissions.yaml` removes the skill from the model's catalogue, so it stops
+both: the slash menu still lists `/plan-feature`, but the skill never loads. That leaves the
+approval prompt as the safeguard.
 
 | Agent | Invoke a skill |
 |---|---|
