@@ -37,6 +37,8 @@ kubectl = "latest"
 aws-cli = "latest"
 # CLI tools from GitHub releases
 claude = "latest"
+# Draws Mermaid diagrams as text for duet.nvim (:h duet-diagrams), which finds it on PATH
+"github:kevinswiber/mmdflux" = "latest"
 
 [env]
 # Binaries installed with `go install`
