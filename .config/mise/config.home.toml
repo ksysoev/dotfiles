@@ -33,6 +33,10 @@
 # Claude Code only: it drives the claude CLI and Claude Code background sessions.
 "~/.claude/skills/work-backlog" = { source = "~/Documents/Dev/dotfiles/skills/work-backlog" }
 
+# Kiro CLI permissions: Approve for me plus allow/ask/deny rules. The folder isn't named
+# .kiro/, because Kiro would also load that as this repo's own workspace config.
+"~/.kiro/settings/permissions.yaml" = { source = "~/Documents/Dev/dotfiles/kiro/permissions.yaml" }
+
 # SSH: keys live in ~/.ssh, passphrases in the macOS Keychain. Host-specific
 # entries stay in the unmanaged part of ~/.ssh/config (kept out of this repo).
 [dotfiles."~/.ssh/config/keychain"]
