@@ -1,0 +1,100 @@
+# Kiro CLI user-level permissions, linked to ~/.kiro/settings/permissions.yaml
+# (home profile only). Kiro picks the strictest effect across all rules and scopes:
+# deny > ask > allow > evaluate. See README.md, "Kiro CLI permissions".
+
+# Approve for me everywhere: a classifier judges what no rule below settles.
+policies:
+  - approve-for-me
+
+rules:
+  # Allow: everyday development commands run without a prompt.
+  - capability: shell
+    effect: allow
+    match:
+      - "git *"
+      - "gh *"
+      - "go *"
+      - "golangci-lint *"
+      - "fieldalignment *"
+      - "make *"
+      - "mise *"
+      - "npm *"
+      - "npx *"
+      - "node *"
+      - "python *"
+      - "python3 *"
+      - "ls *"
+      - "cat *"
+      - "head *"
+      - "tail *"
+      - "wc *"
+      - "rg *"
+      - "fd *"
+      - "jq *"
+      - "mkdir *"
+      - "cp *"
+      - "mv *"
+      - "sed *"
+
+  # Allow: the shared skills of this repo, by name. Other skills go to the classifier.
+  - capability: skill
+    effect: allow
+    match:
+      - "implement-issue"
+      - "plan-feature"
+      - "plan-refactor"
+      - "review-issues"
+
+  # Ask: always prompts, even when an allow rule or the classifier would approve.
+  - capability: shell
+    effect: ask
+    match:
+      - "git push --force*"
+      - "git push -f*"
+      - "git push * --force*"
+      - "git push * -f*"
+      - "git push * +*"
+      - "gh release *"
+      - "gh repo delete *"
+      - "gh repo edit *"
+      - "terraform apply*"
+      - "terraform destroy*"
+      - "kubectl apply*"
+      - "kubectl delete*"
+      - "aws * delete*"
+
+  # Ask: the tracked copy of this file. ~/.kiro/settings/ itself is always refused,
+  # so this keeps an agent from loosening its own rules through the repo.
+  - capability: fs_write
+    effect: ask
+    match:
+      - "~/Documents/Dev/dotfiles/kiro/**"
+  # The fs_write rule covers Kiro's file tools only, so also ask for any shell command
+  # that names this file or its link (echo >>, sed -i, cp, ...).
+  - capability: shell
+    effect: ask
+    match:
+      - "*kiro/permissions.yaml*"
+      - "*kiro/settings/*"
+
+  # Deny: secrets and destructive commands are refused.
+  - capability: filesystem
+    effect: deny
+    match:
+      - "**/.env"
+      - "**/.env.*"
+      - "**/*.pem"
+      - "**/*.key"
+      - "~/.ssh/**"
+      - "~/.aws/**"
+  - capability: shell
+    effect: deny
+    match:
+      - "sudo"
+      - "sudo *"
+      - "rm -rf /"
+      - "rm -rf ~"
+      - "rm -rf ~/"
+      - "rm -fr /"
+      - "rm -fr ~"
+      - "rm -fr ~/"

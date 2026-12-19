@@ -11,7 +11,7 @@ the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
 | `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude, mmdflux; wsget *(home)*), pinned per machine in the gitignored `mise.lock` (`mise.home.lock` for the home ones) |
 | `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed), including the 0xProto Nerd Font; hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
-| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the [skills](#skills) for every coding agent (`~/.agents/skills` and `~/.claude/skills`) and the `~/.ssh/config` block *(home)* |
+| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the [skills](#skills) for every coding agent (`~/.agents/skills` and `~/.claude/skills`), the [Kiro CLI permissions](#kiro-cli-permissions) and the `~/.ssh/config` block *(home)* |
 | `[vars]`, `[bootstrap.files]` | The [git identity](#git) *(work)*: asked for once, rendered into `~/.config/git-profile/` |
 | `[bootstrap.mise_shell_activate]` | mise shims in `~/.zprofile` for login shells and GUI apps |
 | `[bootstrap.macos.launchd.agents]` | Loads SSH keys from the macOS Keychain into the agent at login |
@@ -73,7 +73,7 @@ To add something only one profile gets, put it in that profile's file, in the sa
 
 | Profile | What only it gets |
 |---|---|
-| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI; the [skills](#skills) from `skills/`, linked into `~/.agents/skills` and `~/.claude/skills`; the SSH key sync hook and the `~/.ssh/config` block |
+| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI and its [permissions file](#kiro-cli-permissions); the [skills](#skills) from `skills/`, linked into `~/.agents/skills` and `~/.claude/skills`; the SSH key sync hook and the `~/.ssh/config` block |
 | `work` | The work git identity, from values asked for on the first bootstrap |
 
 To switch a machine to the other profile, first remove what the old profile's files created,
@@ -276,16 +276,16 @@ directories, so it finds each shared skill twice, through two links to the same 
 Every skill sets `disable-model-invocation: true`, so it runs only when asked for by name.
 Claude Code, opencode and Copilot honor that key; Codex ignores it, so each shared skill also
 has an `agents/openai.yaml` with `policy.allow_implicit_invocation: false`. Kiro CLI (3.10)
-ignores it too and may pick a skill for a plain request, but by default it asks before
-loading one ("Load skill: plan-feature requires approval"). Approve the prompt only when you
-asked for that skill.
+ignores it too and may pick a skill for a plain request.
 
-Kiro can't be made manual-only, so the dotfiles ship no Kiro permission rule. In Kiro V3,
-`/plan-feature` isn't a separate path: the model loads the skill with the same tool call
-(capability `skill`, matched by skill name) as an implicit load. A `skill` deny rule in
-`~/.kiro/settings/permissions.yaml` removes the skill from the model's catalogue, so it stops
-both: the slash menu still lists `/plan-feature`, but the skill never loads. That leaves the
-approval prompt as the safeguard.
+Kiro can't be made manual-only. In Kiro V3, `/plan-feature` isn't a separate path: the model
+loads the skill with the same tool call (capability `skill`, matched by skill name) as an
+implicit load. A `skill` deny rule would remove the skill from the model's catalogue, so the
+slash menu would still list `/plan-feature` but the skill would never load. Instead, the
+[Kiro permissions file](#kiro-cli-permissions) allows the four shared skills by name, so
+`/plan-feature` loads without a "requires approval" prompt. The price: a plain request may
+also load a shared skill without asking. Other skills still go to the Approve for me
+classifier.
 
 | Agent | Invoke a skill |
 |---|---|
@@ -333,6 +333,32 @@ writable_roots = [
 ```
 
 Or approve the write when Codex asks for it, each session.
+
+### Kiro CLI permissions
+
+On the home profile, `~/.kiro/settings/permissions.yaml` is a symlink to
+[`kiro/permissions.yaml`](kiro/permissions.yaml). The folder isn't named `.kiro/`, because Kiro
+would also load that as this repo's own workspace config. The rules apply in every project:
+
+| Group | What it covers |
+|---|---|
+| `policies: [approve-for-me]` | Approve for me everywhere: workspace reads and edits and read-only shell run freely, and a classifier judges anything no rule settles |
+| Allow | Shell: `git`, `gh` (`gh pr merge` included), `go`, `golangci-lint`, `fieldalignment`, `make`, `mise`, `npm`, `npx`, `node`, `python`, and file and search tools (`ls`, `cat`, `rg`, `fd`, `jq`, `mkdir`, `cp`, `mv`, `sed`, …). Skills: the four shared ones |
+| Ask | Force pushes, `gh release`/`repo delete`/`repo edit`, `terraform apply`/`destroy`, `kubectl apply`/`delete`, `aws … delete…`, and any write to `kiro/` in this repo (file tools, or a shell command naming `kiro/permissions.yaml` or `kiro/settings/`) |
+| Deny | Reading or writing `.env`, `.env.*`, `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**`; `sudo`; `rm -rf` of `/` or `~` |
+
+Kiro picks the strictest effect across all rules and scopes (deny > ask > allow > evaluate),
+and keeps its own fixed rules on top: it always asks before writes to `.git/**`, and always
+refuses writes to `~/.kiro/settings/`. Shell patterns support only `*`, and Kiro checks each
+part of a compound command (`&&`, `|`, `;`) on its own. The per-workspace files Kiro writes
+under `~/.kiro/workspace-roots/` stay untracked.
+
+To change a rule, edit `kiro/permissions.yaml` yourself (an agent is asked first), then start
+a new Kiro session. `/permissions` shows whether Approve for me is active. A prompt answered
+with "All workspaces" saves its rule to the user-level file. Through the link, that shows up
+as a git diff here: keep it or revert it, and commit. If `mise bootstrap status --missing`
+reports that the link became a regular file, copy it back into `kiro/` and run
+`mise bootstrap --only dotfiles`.
 
 ### macOS settings
 
