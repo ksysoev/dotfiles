@@ -36,6 +36,9 @@
 # Kiro CLI permissions: Approve for me plus allow/ask/deny rules. The folder isn't named
 # .kiro/, because Kiro would also load that as this repo's own workspace config.
 "~/.kiro/settings/permissions.yaml" = { source = "~/Documents/Dev/dotfiles/kiro/permissions.yaml" }
+# Kiro CLI settings: merged, not linked, because Kiro replaces a symlinked cli.json with a
+# regular file whenever it saves a setting. Only the keys in kiro/cli.json are managed.
+"~/.kiro/settings/cli.json/shared" = { source = "~/Documents/Dev/dotfiles/kiro/cli.json", merge = true }
 
 # SSH: keys live in ~/.ssh, passphrases in the macOS Keychain. Host-specific
 # entries stay in the unmanaged part of ~/.ssh/config (kept out of this repo).

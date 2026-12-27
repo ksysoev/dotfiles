@@ -11,7 +11,7 @@ the [profile](#profiles) file adds the rest. Entries marked *(home)* are in
 | `[tools]` | Runtimes and CLI tools (go, node, python, java, groovy, starship, terraform, kubectl, aws-cli, claude, mmdflux; wsget *(home)*), pinned per machine in the gitignored `mise.lock` (`mise.home.lock` for the home ones) |
 | `[bootstrap.packages]` | Homebrew formulae, taps and casks (mise installs them; no `brew` needed), including the 0xProto Nerd Font; hugo, imagemagick and img2pdf *(home)* |
 | `[bootstrap.repos]` | Zsh plugins, as plain git checkouts in `~/.local/share/zsh/plugins` |
-| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the [skills](#skills) for every coding agent (`~/.agents/skills` and `~/.claude/skills`), the [Kiro CLI permissions](#kiro-cli-permissions) and the `~/.ssh/config` block *(home)* |
+| `[dotfiles]` | Symlinks from `$HOME` into this repo (zsh, git, Neovim, starship, Ghostty, Claude Code settings), plus the `PATH` line in `~/.zprofile`; the git identity, the [skills](#skills) for every coding agent (`~/.agents/skills` and `~/.claude/skills`), the [Kiro CLI permissions](#kiro-cli-permissions) and [settings](#kiro-cli-settings), and the `~/.ssh/config` block *(home)* |
 | `[vars]`, `[bootstrap.files]` | The [git identity](#git) *(work)*: asked for once, rendered into `~/.config/git-profile/` |
 | `[bootstrap.mise_shell_activate]` | mise shims in `~/.zprofile` for login shells and GUI apps |
 | `[bootstrap.macos.launchd.agents]` | Loads SSH keys from the macOS Keychain into the agent at login |
@@ -73,7 +73,7 @@ To add something only one profile gets, put it in that profile's file, in the sa
 
 | Profile | What only it gets |
 |---|---|
-| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI and its [permissions file](#kiro-cli-permissions); the [skills](#skills) from `skills/`, linked into `~/.agents/skills` and `~/.claude/skills`; the SSH key sync hook and the `~/.ssh/config` block |
+| `home` | The personal git identity; wsget; hugo, imagemagick, img2pdf; Kiro CLI and its [permissions file](#kiro-cli-permissions) and [settings](#kiro-cli-settings); the [skills](#skills) from `skills/`, linked into `~/.agents/skills` and `~/.claude/skills`; the SSH key sync hook and the `~/.ssh/config` block |
 | `work` | The work git identity, from values asked for on the first bootstrap |
 
 To switch a machine to the other profile, first remove what the old profile's files created,
@@ -359,6 +359,17 @@ with "All workspaces" saves its rule to the user-level file. Through the link, t
 as a git diff here: keep it or revert it, and commit. If `mise bootstrap status --missing`
 reports that the link became a regular file, copy it back into `kiro/` and run
 `mise bootstrap --only dotfiles`.
+
+### Kiro CLI settings
+
+On the home profile, the keys in [`kiro/cli.json`](kiro/cli.json) (the default model and the
+agent engine) are merged into `~/.kiro/settings/cli.json`. That file isn't a symlink, because
+Kiro replaces a link with a regular file whenever it saves a setting. Other keys Kiro writes
+there are left alone and stay untracked.
+
+To change a managed key, edit `kiro/cli.json` and run `mise bootstrap --only dotfiles`. A value
+changed with `kiro-cli settings` lasts only until the next bootstrap, unless you copy it into
+`kiro/cli.json`.
 
 ### macOS settings
 
